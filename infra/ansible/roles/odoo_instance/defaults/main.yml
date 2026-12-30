@@ -6,6 +6,14 @@ odoo_instance_unit: "zill-odoo@{{ zill_instance_id }}"
 odoo_instance_vhost: "zill-{{ zill_instance_id }}.conf"
 odoo_instance_source: "/opt/zill/src/{{ zill_odoo_version }}/odoo"
 
+# Extra databases (Nayaka fork, server-layout.md, Extra databases): beside zill_<id>, an
+# instance may serve zill_<id>_<name> for each name root lists in this file, one per
+# line. tasks/extra_databases.yml reads it into odoo_instance_extra_databases.
+odoo_instance_databases_file: "{{ odoo_instance_home }}/databases.txt"
+odoo_instance_extra_databases: []
+odoo_instance_all_databases: "{{ [odoo_instance_database] + odoo_instance_extra_databases }}"
+odoo_instance_multi_database: "{{ odoo_instance_extra_databases | length > 0 }}"
+
 # The Python of the instance's Odoo version, from odoo_deps (the playbook loads its defaults).
 odoo_instance_python: "{{ odoo_deps_python_versions[zill_odoo_version] }}"
 
@@ -97,9 +105,10 @@ odoo_instance_domains_file: "{{ odoo_instance_home }}/domains.txt"
 odoo_instance_conf_managed_lines: >-
   {{ ["; Managed by Zillsh: edit the instance's Odoo configuration in Zillsh.",
       '[options]',
-      'db_name = ' ~ odoo_instance_database,
-      'dbfilter = ^' ~ odoo_instance_database ~ '$',
-      'list_db = False',
+      'db_name = ' ~ odoo_instance_all_databases | join(','),
+      'dbfilter = ^' ~ (('(' ~ odoo_instance_all_databases | join('|') ~ ')') if odoo_instance_multi_database
+                         else odoo_instance_database) ~ '$',
+      'list_db = ' ~ ('True' if odoo_instance_multi_database else 'False'),
       'admin_passwd = ' ~ odoo_instance_admin_passwd,
       'proxy_mode = True',
       'workers = ' ~ odoo_instance_conf_workers,

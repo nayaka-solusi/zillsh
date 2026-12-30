@@ -7,6 +7,9 @@
 # A certbot failure never fails the run: the domain is served over HTTP, and
 # odoo_instance_domain_results says what happened to each domain.
 
+- name: Read the instance's extra databases
+  ansible.builtin.import_tasks: extra_databases.yml
+
 - name: Read the domains' certificates
   ansible.builtin.import_tasks: read_certificates.yml
 

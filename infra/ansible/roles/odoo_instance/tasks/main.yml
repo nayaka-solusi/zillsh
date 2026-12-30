@@ -11,6 +11,31 @@
     mode: "0700"
   loop: [/var/lib/postgresql/.ansible, /var/lib/postgresql/.ansible/tmp]
 
+- name: Read the instance's extra databases
+  ansible.builtin.import_tasks: extra_databases.yml
+
+# Before anything changes. Zillsh never creates them: they come from a restore.
+- name: Check the extra databases exist
+  when: odoo_instance_extra_databases | length > 0
+  block:
+    - name: Look for the extra databases
+      become: true
+      become_user: postgres
+      ansible.builtin.command:
+        argv: [psql, -tAc, "SELECT datname FROM pg_database WHERE datname IN ('{{ odoo_instance_extra_databases | join(\"', '\") }}')"]
+      register: odoo_instance_found_extra
+      changed_when: false
+
+    - name: Check every extra database is on this server
+      ansible.builtin.assert:
+        that: odoo_instance_missing_extra | length == 0
+        fail_msg: >-
+          {{ odoo_instance_databases_file }} lists {{ odoo_instance_missing_extra | join(', ') }},
+          which this server doesn't have. Restore it first, or take it off the list.
+        quiet: true
+      vars:
+        odoo_instance_missing_extra: "{{ odoo_instance_extra_databases | difference(odoo_instance_found_extra.stdout_lines) }}"
+
 # Before anything changes: the api retries with create when there is none.
 - name: Check the database to keep
   when: zill_database == 'keep'
@@ -55,13 +80,20 @@
         fail_msg: There is no instance {{ zill_copy_from }} on this server to copy from.
         quiet: true
 
+    # instance.env names the version since the Odoo source repository (Nayaka fork);
+    # before, only the shared source's path did.
     - name: Check both instances run the same Odoo version
       ansible.builtin.assert:
-        that: (odoo_instance_source_env.content | b64decode | trim) == 'ZILL_ODOO_SOURCE=' ~ odoo_instance_source
+        that: odoo_instance_copy_version == zill_odoo_version
         fail_msg: >-
           Instance {{ zill_copy_from }} does not run Odoo {{ zill_odoo_version }}
           ({{ odoo_instance_source_env.content | b64decode | trim }}); a copy needs the same version.
         quiet: true
+      vars:
+        odoo_instance_copy_env: "{{ odoo_instance_source_env.content | b64decode }}"
+        odoo_instance_copy_version: >-
+          {{ odoo_instance_copy_env | regex_search('(?<=^ZILL_ODOO_VERSION=)[0-9]+[.][0-9]+', multiline=True)
+             or odoo_instance_copy_env | regex_search('(?<=/opt/zill/src/)[0-9]+[.][0-9]+(?=/odoo)') }}
 
 - name: Create the instance's group
   ansible.builtin.group:
@@ -174,7 +206,7 @@
 
 - name: Write the instance's unit environment
   ansible.builtin.copy:
-    content: "ZILL_ODOO_SOURCE={{ odoo_instance_source }}\n"
+    content: "ZILL_ODOO_SOURCE={{ odoo_instance_source }}\nZILL_ODOO_VERSION={{ zill_odoo_version }}\n"
     dest: "{{ odoo_instance_home }}/instance.env"
     owner: root
     group: root
@@ -267,7 +299,7 @@
       become_user: "{{ odoo_instance_user }}"
       ansible.builtin.command:
         argv: >-
-          {{ odoo_instance_odoo + ['--init=base'] + odoo_instance_demo
+          {{ odoo_instance_odoo + ['--database=' ~ odoo_instance_database, '--init=base'] + odoo_instance_demo
              + ([] if zill_language == 'en_US' else ['--load-language=' ~ zill_language]) }}
         chdir: "{{ odoo_instance_home }}"
       changed_when: true
@@ -313,6 +345,7 @@
       no_log: true
 
     # Module names are plain identifiers (the playbook checks them), so they may go into SQL.
+    # With extra databases, a module counts when any of them has it installed.
     - name: Find which of the modules to upgrade are installed
       when: zill_upgrade is not string and zill_upgrade | length > 0
       become: true
@@ -320,11 +353,12 @@
       ansible.builtin.command:
         argv:
           - psql
-          - --dbname={{ odoo_instance_database }}
+          - --dbname={{ item }}
           - -tAc
           - >-
             SELECT name FROM ir_module_module WHERE state IN ('installed', 'to upgrade')
             AND name IN ('{{ zill_upgrade | join("', '") }}')
+      loop: "{{ odoo_instance_all_databases }}"
       register: odoo_instance_installed
       changed_when: false
 
@@ -332,18 +366,24 @@
       ansible.builtin.set_fact:
         odoo_instance_upgrade: >-
           {{ ['all'] if zill_upgrade == 'all' else [] if zill_upgrade is string
-             else zill_upgrade | unique | select('in', odoo_instance_installed.stdout_lines | default([])) | list }}
+             else zill_upgrade | unique | select('in', odoo_instance_installed_names) | list }}
         odoo_instance_skipped_upgrades: >-
           {{ [] if zill_upgrade is string
-             else zill_upgrade | unique | reject('in', odoo_instance_installed.stdout_lines | default([])) | list }}
+             else zill_upgrade | unique | reject('in', odoo_instance_installed_names) | list }}
+      vars:
+        odoo_instance_installed_names: >-
+          {{ odoo_instance_installed.results | default([]) | map(attribute='stdout_lines') | flatten | unique | list }}
 
+    # One database a run: Odoo refuses --update with several in db_name. A database
+    # without the module installed leaves it alone.
     - name: Upgrade the modules asked for (takes a while)
       when: odoo_instance_upgrade | length > 0
       become: true
       become_user: "{{ odoo_instance_user }}"
       ansible.builtin.command:
-        argv: "{{ odoo_instance_odoo + ['--update=' ~ odoo_instance_upgrade | join(',')] }}"
+        argv: "{{ odoo_instance_odoo + ['--database=' ~ item, '--update=' ~ odoo_instance_upgrade | join(',')] }}"
         chdir: "{{ odoo_instance_home }}"
+      loop: "{{ odoo_instance_all_databases }}"
       changed_when: true
 
 - name: Start Odoo

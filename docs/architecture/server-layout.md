@@ -151,6 +151,29 @@ An instance's database can be made a copy of another instance's on the same serv
 3. Odoo's own `neutralize` runs on the copy: mail servers disabled and their credentials removed, scheduled actions stopped, webhooks cut, `database.is_neutralized` set. When the copy's mail is caught, the mail server neutralizing adds at host `invalid` is removed, so `odoo.conf`'s Mailpit applies.
 4. The copy gets its own `database.secret`, `database.uuid` and `web.base.url`, as Odoo's own database duplication does, so tokens signed on the copy are worthless in the source.
 
+## Extra databases (Nayaka fork)
+
+An instance may serve more than one database, as a single Odoo with a database selector does. Upstream Zillsh has one database per instance; this fork adds the others without touching the api or the dashboard.
+
+- **The list:** `/opt/zill/instances/<id>/databases.txt`, root's, mode `0644`, one name per line (`#` starts a comment). Each name is a lowercase letter then up to 29 lowercase letters, digits or `_`, never ending in `restore` or `old` and never holding `removed`. Name `training` is database `zill_<id>_training`, owned by the instance's role, with its files in `data/filestore/zill_<id>_training/`. A file not root's, writable by others or a link fails every run that reads it.
+- **Zillsh never creates them:** they come from a restore (`pg_restore` as the instance's role into a database it owns, and the filestore copied in, owned by the instance user). A deploy whose list names a database the server lacks fails before it changes anything.
+- **odoo.conf:** `db_name` lists every database, the instance's own first, and `dbfilter` matches exactly those, so crons run in all of them and a deploy's module upgrades reach all of them. `list_db = True`, so the login page offers Odoo's database selector.
+- **The site:** Odoo's database manager stays shut: Nginx answers `403` for `/web/database/manager`, `create`, `duplicate`, `drop`, `backup`, `restore` and `change_password`. The selector and `/web/database/list` pass.
+- **Backups** hold each one beside the instance's own, under the same key: `database.<name>.dump` and `filestore.<name>.tar.gz`. A **restore** swaps in every listed database the backup holds in the same transaction as the instance's own; one the backup lacks stays as it is.
+- **Removing the instance** drops them, or with `zill_keep_database` keeps each as `zill_<id>_<name>_removed_<yyyymmdd>`, owned by postgres.
+- **Copying an instance** copies only its own database: the target's extra databases stay as they are.
+- **Adding or taking one off:** edit the list as root, then restart the instance from the dashboard (any settings save or update rewrites `odoo.conf` and the site). Taking a name off the list leaves its database on the server, no longer served or backed up.
+
+## Odoo source repository (Nayaka fork)
+
+An instance may run Odoo from a repository of its own, such as a fork of `odoo/odoo` with changes to Odoo itself, instead of the server's shared source: what Odoonyk calls a custom base image.
+
+- **Which one:** attach the repository as an Addons repository, its branch the instance's version (`19.0`). A checkout with `odoo-bin` and `odoo/release.py` at its root is an Odoo source. An instance has one at most, and its `release.py` must name the instance's version, or the deploy fails before Odoo restarts.
+- **What changes:** `instance.env` sets `ZILL_ODOO_SOURCE` to `repos/<repo id>` in the instance's home, so the unit runs its `odoo-bin`. Its `odoo/addons` and `addons` close the addons path in place of the shared source's, and its `requirements.txt` goes to pip in place of the shared source's. Its modules are reported as any repository's.
+- **`instance.env`** also names the version, `ZILL_ODOO_VERSION=<version>`, for every instance deployed by the fork: configuring, copying, backing up and restoring read the version there, or from the shared source's path in a file written before.
+- **Updates** follow the repository like any other: Update on push or Update now brings its new commit, where the shared source is cloned once and never updated. Upgrading modules after a change to Odoo itself is the update's choice, as for any repository.
+- **Private repositories** use a deploy key, as any attached repository does.
+
 ## The unit template
 
 `zill-odoo@<id>.service` runs `venv/bin/python $ZILL_ODOO_SOURCE/odoo-bin -c odoo.conf` as `zill_<id>`, in the instance's home, with `ZILL_ODOO_SOURCE` read from `instance.env`. It starts after Postgres and restarts 5 seconds after a failure.

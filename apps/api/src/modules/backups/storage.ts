@@ -5,6 +5,7 @@
 import {
   DeleteObjectsCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
   DeleteObjectCommand,
@@ -74,23 +75,42 @@ export async function downloadLinks(s: StorageAccess, key: string) {
 
 /**
  * Deletes backups' files from the storage, 1000 objects a request, S3's
- * limit. Throws when the storage refused any of them.
+ * limit. Every object under a backup's key goes, not only its two files: an
+ * instance with extra databases (Nayaka fork) stores one dump and one filestore
+ * per database there. Throws when the storage refused any of them.
  */
 export async function deleteBackups(
   s: StorageAccess,
   keys: string[],
 ): Promise<void> {
-  const objects = keys.flatMap((key) =>
-    BACKUP_FILES.map((file) => ({ Key: `${key}/${file}` })),
-  );
-  if (!objects.length) return;
+  if (!keys.length) return;
   const s3 = client(s);
   try {
+    const found = new Set(
+      keys.flatMap((key) => BACKUP_FILES.map((file) => `${key}/${file}`)),
+    );
+    for (const key of keys) {
+      let token: string | undefined;
+      do {
+        const page = await s3.send(
+          new ListObjectsV2Command({
+            Bucket: s.bucket,
+            Prefix: `${key}/`,
+            ContinuationToken: token,
+          }),
+        );
+        for (const { Key } of page.Contents ?? []) if (Key) found.add(Key);
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (token);
+    }
+    const objects = [...found];
     for (let i = 0; i < objects.length; i += 1000) {
       const { Errors } = await s3.send(
         new DeleteObjectsCommand({
           Bucket: s.bucket,
-          Delete: { Objects: objects.slice(i, i + 1000) },
+          Delete: {
+            Objects: objects.slice(i, i + 1000).map((Key) => ({ Key })),
+          },
         }),
       );
       if (Errors?.length)

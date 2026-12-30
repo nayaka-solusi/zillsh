@@ -68,6 +68,47 @@
              else '--files-from=/dev/null' }}
       changed_when: true
 
+    # Extra databases (Nayaka fork): each beside the instance's own, as
+    # database.<name>.dump and filestore.<name>.tar.gz under the same key.
+    - name: Read the instance's extra databases
+      ansible.builtin.import_tasks: ../../odoo_instance/tasks/extra_databases.yml
+
+    - name: Back up the extra databases
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          runuser -u {{ odoo_instance_user }} -- pg_dump --format=custom {{ item }} \
+            | rclone rcat {{ (backup_remote ~ '/database.' ~ item[odoo_instance_database | length + 1:] ~ '.dump') | quote }}
+        executable: /bin/bash
+        chdir: /
+      loop: "{{ odoo_instance_extra_databases }}"
+      changed_when: true
+
+    - name: Check for the extra databases' filestores
+      ansible.builtin.stat:
+        path: "{{ odoo_instance_home }}/data/filestore/{{ item }}"
+      loop: "{{ odoo_instance_extra_databases }}"
+      register: backup_extra_filestores
+
+    - name: Back up the extra databases' filestores
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          runuser -u {{ odoo_instance_user }} -- tar --create --gzip {{ backup_tar_input }} \
+            | rclone rcat {{ (backup_remote ~ '/filestore.' ~ item.item[odoo_instance_database | length + 1:] ~ '.tar.gz') | quote }}
+          status=("${PIPESTATUS[@]}")
+          [ "${status[0]}" -le 1 ] && [ "${status[1]}" -eq 0 ]
+        executable: /bin/bash
+        chdir: /
+      vars:
+        backup_tar_input: >-
+          {{ ('--directory=' ~ ((odoo_instance_home ~ '/data/filestore/' ~ item.item) | quote) ~ ' .') if item.stat.exists
+             else '--files-from=/dev/null' }}
+      loop: "{{ backup_extra_filestores.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      changed_when: true
+
     - name: Read the sizes of the backup's files
       ansible.builtin.command:
         argv: "{{ backup_list }}"

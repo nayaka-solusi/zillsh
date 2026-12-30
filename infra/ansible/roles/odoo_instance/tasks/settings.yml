@@ -5,6 +5,9 @@
 # - odoo_instance_last_conf: the current odoo.conf, read as the instance user
 # - odoo_instance_addons_paths: the addons path
 
+- name: Read the instance's extra databases
+  ansible.builtin.import_tasks: extra_databases.yml
+
 - name: Write the build constraints of Odoo {{ zill_odoo_version }}
   ansible.builtin.copy:
     content: "{{ (odoo_instance_build_constraints[zill_odoo_version] | default([]) + ['']) | join('\n') }}"

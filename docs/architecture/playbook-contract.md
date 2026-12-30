@@ -390,6 +390,8 @@ A removal that fails after keeping a part, and runs again, reports `null` for th
 
 Copies an instance's database and filestore from its server straight to a backup storage, S3-compatible or SFTP, as "Backups" in [server-layout.md](server-layout.md) describes. The instance keeps running, or stays stopped.
 
+**Nayaka fork:** an instance with [extra databases](server-layout.md#extra-databases-nayaka-fork) also gets `database.<name>.dump` and `filestore.<name>.tar.gz` for each, under the same key, and `instance_restore` swaps in those the backup holds. No variable or result field changes: the engine is unaware of them, and the result's sizes are those of the instance's own database and filestore.
+
 Variables, the same for `instance_restore`:
 
 | Variable | Example | Meaning |

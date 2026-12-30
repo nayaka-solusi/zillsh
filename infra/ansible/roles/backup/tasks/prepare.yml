@@ -12,9 +12,13 @@
     fail_msg: Instance {{ zill_instance_id }} is not deployed on this server.
     quiet: true
 
+# instance.env's ZILL_ODOO_VERSION, or for one written before the Odoo source repository
+# (Nayaka fork), the version in the shared source's path.
 - name: Note the instance's Odoo version
   ansible.builtin.set_fact:
-    backup_odoo_version: "{{ backup_instance_env.content | b64decode | regex_search('(?<=/opt/zill/src/)[0-9]+[.][0-9]+(?=/odoo)') }}"
+    backup_odoo_version: >-
+      {{ backup_instance_env.content | b64decode | regex_search('(?<=^ZILL_ODOO_VERSION=)[0-9]+[.][0-9]+', multiline=True)
+         or backup_instance_env.content | b64decode | regex_search('(?<=/opt/zill/src/)[0-9]+[.][0-9]+(?=/odoo)') }}
 
 # A run that is killed cannot remove its credentials; no run lasts a day.
 - name: Remove storage credentials that killed runs left behind

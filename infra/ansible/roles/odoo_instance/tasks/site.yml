@@ -3,6 +3,9 @@
 # otherwise. Each domain that has a certificate keeps HTTPS. It never asks for, renews
 # or deletes a certificate, and never touches domains.txt: a domains run does.
 
+- name: Read the instance's extra databases
+  ansible.builtin.import_tasks: extra_databases.yml
+
 - name: Read the domains' certificates
   ansible.builtin.import_tasks: read_certificates.yml
 

@@ -52,6 +52,38 @@
         backup_missing: >-
           {{ backup_files | difference((backup_listing.stdout | default('[]', true) | from_json) | map(attribute='Name')) }}
 
+    # Extra databases (Nayaka fork): each listed one the backup holds is restored beside
+    # the instance's own and swapped in with it. One the backup lacks, as in a backup
+    # taken before it was listed, stays as it is.
+    - name: Read the instance's extra databases
+      ansible.builtin.import_tasks: ../../odoo_instance/tasks/extra_databases.yml
+
+    - name: Note which extra databases the backup holds
+      ansible.builtin.set_fact:
+        backup_extra_restored: "{{ odoo_instance_extra_databases | select('in', backup_extra_dumps) | list }}"
+        backup_extra_kept: "{{ odoo_instance_extra_databases | reject('in', backup_extra_dumps) | list }}"
+        backup_extra_filestores: >-
+          {{ backup_names | select('match', '^filestore\..+\.tar\.gz$') | map('regex_replace', '^filestore\.', '')
+             | map('regex_replace', '\.tar\.gz$', '') | map('regex_replace', '^', odoo_instance_database ~ '_') | list }}
+      vars:
+        backup_names: "{{ (backup_listing.stdout | default('[]', true) | from_json) | map(attribute='Name') | list }}"
+        backup_extra_dumps: >-
+          {{ backup_names | select('match', '^database\..+\.dump$') | map('regex_replace', '^database\.', '')
+             | map('regex_replace', '\.dump$', '') | map('regex_replace', '^', odoo_instance_database ~ '_') | list }}
+
+    - name: Check the backup holds each extra database's filestore too
+      ansible.builtin.assert:
+        that: backup_extra_restored | difference(backup_extra_filestores) | length == 0
+        fail_msg: >-
+          The backup has no filestore for {{ backup_extra_restored | difference(backup_extra_filestores) | join(', ') }},
+          though it holds the database.
+        quiet: true
+
+    - name: Leave alone the extra databases the backup doesn't hold
+      when: backup_extra_kept | length > 0
+      ansible.builtin.debug:
+        msg: The backup holds no {{ backup_extra_kept | join(', ') }}, so they stay as they are.
+
     # A backup restores onto the same Postgres or a newer one only: pg_restore cannot
     # read a newer pg_dump's archive, nor an older server take a newer one's SQL. So a
     # restore onto an older Postgres stops here, before anything changes. The backup's
@@ -132,6 +164,57 @@
           this instance runs Odoo {{ backup_odoo_version }}.
         quiet: true
 
+    - name: Create databases for the backup's extra databases
+      become: true
+      become_user: postgres
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -v
+          - ON_ERROR_STOP=1
+          - -c
+          - DROP DATABASE IF EXISTS {{ item }}_restore WITH (FORCE)
+          - -c
+          - DROP DATABASE IF EXISTS {{ item }}_old WITH (FORCE)
+          - -c
+          - CREATE DATABASE {{ item }}_restore OWNER {{ odoo_instance_database }} TEMPLATE template0 ENCODING 'UTF8'
+          - -c
+          - REVOKE ALL ON DATABASE {{ item }}_restore FROM PUBLIC
+      loop: "{{ backup_extra_restored }}"
+      changed_when: true
+
+    - name: Restore the backup's extra databases (takes a while for a large database)
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          rclone cat {{ (backup_remote ~ '/database.' ~ item[odoo_instance_database | length + 1:] ~ '.dump') | quote }} \
+            | runuser -u {{ odoo_instance_user }} -- pg_restore --no-owner --no-privileges --exit-on-error \
+                --dbname={{ item }}_restore
+        executable: /bin/bash
+        chdir: /
+      loop: "{{ backup_extra_restored }}"
+      changed_when: true
+
+    - name: Read the Odoo version of the backup's extra databases
+      become: true
+      become_user: "{{ odoo_instance_user }}"
+      ansible.builtin.command:
+        argv: [psql, "--dbname={{ item }}_restore", -tAc, "SELECT latest_version FROM ir_module_module WHERE name = 'base'"]
+      loop: "{{ backup_extra_restored }}"
+      register: backup_extra_base
+      changed_when: false
+
+    - name: Check the backup's extra databases are of Odoo {{ backup_odoo_version }}
+      ansible.builtin.assert:
+        that: item.stdout.startswith(backup_odoo_version ~ '.')
+        fail_msg: >-
+          The backup's {{ item.item }} is a database of Odoo {{ item.stdout.split('.')[:2] | join('.') }};
+          this instance runs Odoo {{ backup_odoo_version }}.
+        quiet: true
+      loop: "{{ backup_extra_base.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
     - name: Remove filestores an earlier restore left behind
       ansible.builtin.file:
         path: "{{ item }}"
@@ -155,6 +238,21 @@
             | runuser -u {{ odoo_instance_user }} -- tar --extract --gzip --directory={{ backup_restore_filestore | quote }}
         executable: /bin/bash
         chdir: /
+      changed_when: true
+
+    - name: Restore the filestores of the backup's extra databases
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          rm -rf -- {{ (backup_fs ~ '_restore') | quote }} {{ (backup_fs ~ '_old') | quote }}
+          install -d -m 0750 -o {{ odoo_instance_user }} -g {{ odoo_instance_user }} -- {{ (backup_fs ~ '_restore') | quote }}
+          rclone cat {{ (backup_remote ~ '/filestore.' ~ item[odoo_instance_database | length + 1:] ~ '.tar.gz') | quote }} \
+            | runuser -u {{ odoo_instance_user }} -- tar --extract --gzip --directory={{ (backup_fs ~ '_restore') | quote }}
+        executable: /bin/bash
+        chdir: /
+      vars:
+        backup_fs: "{{ odoo_instance_home }}/data/filestore/{{ item }}"
+      loop: "{{ backup_extra_restored }}"
       changed_when: true
 
     # instance_stop disables the unit: a stopped instance stays stopped after a restore.
@@ -184,12 +282,16 @@
               - -c
               - >-
                 SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-                WHERE datname IN ('{{ odoo_instance_database }}', '{{ backup_restore_database }}')
+                WHERE datname IN ('{{ ([odoo_instance_database, backup_restore_database]
+                                       + backup_extra_restored + backup_extra_restored | map('regex_replace', '$', '_restore') | list)
+                                      | join("', '") }}')
               - -c
               - >-
                 BEGIN;
                 ALTER DATABASE {{ odoo_instance_database }} RENAME TO {{ backup_replaced_database }};
                 ALTER DATABASE {{ backup_restore_database }} RENAME TO {{ odoo_instance_database }};
+                {% for d in backup_extra_restored %}ALTER DATABASE {{ d }} RENAME TO {{ d }}_old;
+                ALTER DATABASE {{ d }}_restore RENAME TO {{ d }}; {% endfor %}
                 COMMIT
           changed_when: true
 
@@ -201,6 +303,18 @@
         - name: Put the backup's filestore in place
           ansible.builtin.command:
             argv: [mv, "{{ backup_restore_filestore }}", "{{ backup_filestore }}"]
+          changed_when: true
+
+        - name: Move the extra databases' filestores aside
+          ansible.builtin.command:
+            argv: [mv, "{{ odoo_instance_home }}/data/filestore/{{ item }}", "{{ odoo_instance_home }}/data/filestore/{{ item }}_old"]
+            removes: "{{ odoo_instance_home }}/data/filestore/{{ item }}"
+          loop: "{{ backup_extra_restored }}"
+
+        - name: Put the backup's extra filestores in place
+          ansible.builtin.command:
+            argv: [mv, "{{ odoo_instance_home }}/data/filestore/{{ item }}_restore", "{{ odoo_instance_home }}/data/filestore/{{ item }}"]
+          loop: "{{ backup_extra_restored }}"
           changed_when: true
 
       always:
@@ -249,23 +363,24 @@
         path: "{{ backup_secrets.path }}"
         state: absent
 
-    - name: Drop the database the restore no longer needs
+    - name: Drop the databases the restore no longer needs
       become: true
       become_user: postgres
       ansible.builtin.command:
-        argv:
-          - psql
-          - -v
-          - ON_ERROR_STOP=1
-          - -c
-          - DROP DATABASE IF EXISTS {{ backup_restore_database }} WITH (FORCE)
-          - -c
-          - DROP DATABASE IF EXISTS {{ backup_replaced_database }} WITH (FORCE)
+        argv: >-
+          {{ ['psql', '-v', 'ON_ERROR_STOP=1']
+             + backup_leftovers | map('regex_replace', '^', '--command=DROP DATABASE IF EXISTS ')
+               | map('regex_replace', '$', ' WITH (FORCE)') | list }}
+      vars:
+        backup_leftovers: "{{ ([odoo_instance_database] + odoo_instance_extra_databases) | product(['_restore', '_old']) | map('join') | list }}"
       register: backup_drop
-      changed_when: backup_drop.stderr.count('does not exist') < 2
+      changed_when: backup_drop.stderr.count('does not exist') < backup_leftovers | length
 
-    - name: Remove the filestore the restore no longer needs
+    - name: Remove the filestores the restore no longer needs
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: ["{{ backup_restore_filestore }}", "{{ backup_replaced_filestore }}"]
+      loop: >-
+        {{ ([odoo_instance_database] + odoo_instance_extra_databases)
+           | map('regex_replace', '^', odoo_instance_home ~ '/data/filestore/')
+           | product(['_restore', '_old']) | map('join') | list }}

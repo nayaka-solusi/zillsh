@@ -61,6 +61,20 @@ const UPGRADE_SCHEMA = {
 
 // ----- Requests -----
 
+export class NewSourceDto {
+  @ApiProperty({
+    example: 'git@github.com:nayaka-solusi/odoo-ce.git',
+    description:
+      "A checkout of Odoo itself, its branch the instance's Odoo version. SSH (read with its own deploy key) or HTTPS (public)",
+  })
+  @IsString()
+  @MaxLength(300)
+  @Matches(GIT_URL, {
+    message: 'source.url must be an SSH or HTTPS repository URL',
+  })
+  url: string;
+}
+
 export class NewInstanceDto {
   @ApiProperty({
     example: 'shop',
@@ -133,6 +147,29 @@ export class NewInstanceDto {
   @IsOptional()
   @IsBoolean()
   demo?: boolean;
+
+  @ApiPropertyOptional({
+    type: NewSourceDto,
+    description:
+      "Nayaka fork: run Odoo from this repository, attached as its source repository, instead of the server's shared source (github.com/odoo/odoo). Over SSH, no update is queued: add the returned repository's deploy key, then Update now creates the database",
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NewSourceDto)
+  source?: NewSourceDto;
+
+  @ApiPropertyOptional({
+    example: 'shop',
+    description:
+      'Nayaka fork: the prefix of the databases added later, <prefix>_<name>. Default zill_<id>. A letter or _, then up to 23 letters, digits or _',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(DATABASE_PREFIX, {
+    message:
+      'databasePrefix must be a letter or _, then up to 23 letters, digits or _',
+  })
+  databasePrefix?: string;
 }
 
 /** Domains are managed under /domains since T-084: `domain` is refused here. */
@@ -154,6 +191,21 @@ export class UpdateInstanceDto {
   @IsOptional()
   @IsUUID()
   backupStorageId?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'jt_erp',
+    description:
+      'Owners and admins (Nayaka fork). The prefix of the databases added from now on, <prefix>_<name>; null for zill_<id>. Renames nothing; queues nothing',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(DATABASE_PREFIX, {
+    message:
+      'databasePrefix must be a letter or _, then up to 23 letters, digits or _',
+  })
+  databasePrefix?: string | null;
 }
 
 export class RemoveInstanceDto {
@@ -1264,4 +1316,238 @@ export class DomainRunDto {
       'The queued domains run. Null for a removal before an update created the database',
   })
   runId: string | null;
+}
+
+// ----- An instance's databases (Nayaka fork) -----
+
+export class InstanceDatabaseDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+
+  @ApiProperty({
+    example: 'jt_erp_pre_golive',
+    description: 'Its full name on the server',
+  })
+  name: string;
+
+  @ApiProperty({
+    description:
+      "The instance's own database: backups store it as database.dump, and the database selector lists it first. Exactly one",
+  })
+  main: boolean;
+
+  @ApiProperty({
+    enum: DATABASE_STATUSES,
+    description:
+      'creating while it is added, ready once Odoo serves it, removing while it is removed',
+  })
+  status: DatabaseStatus;
+
+  @ApiProperty({
+    enum: DATABASE_OPERATIONS,
+    nullable: true,
+    description:
+      'Its latest change from the Databases panel; null for the database Zillsh made with the instance',
+  })
+  operation: DatabaseOperation | null;
+
+  @ApiProperty() createdAt: Date;
+}
+
+export class DatabasesRunDto {
+  @ApiProperty({
+    format: 'uuid',
+    description: "The run's id: its log is the server's run",
+  })
+  id: string;
+
+  @ApiProperty({ enum: RUN_STATUSES }) status: RunStatus;
+  @ApiProperty() createdAt: Date;
+  @ApiProperty({ type: Date, nullable: true }) finishedAt: Date | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Why it failed, as the playbook said, for a failed run; otherwise null',
+  })
+  error: string | null;
+}
+
+export class DatabasesDto {
+  @ApiProperty({
+    example: 'jt_erp',
+    description:
+      "The prefix of the databases added: a new one is <prefix>_<name>. The instance's own, or zill_<id>",
+  })
+  prefix: string;
+
+  @ApiProperty({
+    type: [InstanceDatabaseDto],
+    description: 'Main first, then in the order they were added',
+  })
+  databases: InstanceDatabaseDto[];
+
+  @ApiProperty({
+    type: DatabasesRunDto,
+    nullable: true,
+    description:
+      "The instance's latest run adding, removing or making main a database, whatever its status; null before the first",
+  })
+  run: DatabasesRunDto | null;
+}
+
+export class CopyFromDto {
+  @ApiProperty({
+    example: 'k3x9m2pa',
+    description:
+      'This instance, or another of the team on the same server at the same Odoo version',
+  })
+  @IsString()
+  @Matches(INSTANCE_ID, {
+    message: 'copyFrom.instanceId is not an instance id',
+  })
+  instanceId: string;
+
+  @ApiProperty({
+    format: 'uuid',
+    description: "One of that instance's ready databases",
+  })
+  @IsUUID()
+  databaseId: string;
+}
+
+export class NewDatabaseDto {
+  @ApiProperty({
+    example: 'training',
+    description:
+      'What comes after <prefix>_: 1 to 30 letters, digits and _. The full name is at most 40 characters',
+  })
+  @IsString()
+  @Matches(DATABASE_SUFFIX, {
+    message: 'name must be 1 to 30 letters, digits and _',
+  })
+  name: string;
+
+  @ApiProperty({
+    enum: ['create', 'copy'],
+    description:
+      "create: an empty database, base installed, with a new admin password. copy: a copy of copyFrom's. An upload goes to /upload",
+  })
+  @IsIn(['create', 'copy'])
+  mode: 'create' | 'copy';
+
+  @ApiPropertyOptional({
+    default: 'en_US',
+    description: 'With create: as for a new instance',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(LANGUAGE, { message: 'language must be an Odoo language code' })
+  language?: string;
+
+  @ApiPropertyOptional({
+    default: '',
+    description: 'With create: as for a new instance',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(COUNTRY, {
+    message: 'country must be a two-letter country code, or empty',
+  })
+  country?: string;
+
+  @ApiPropertyOptional({ default: false, description: 'With create' })
+  @IsOptional()
+  @IsBoolean()
+  demo?: boolean;
+
+  @ApiPropertyOptional({
+    type: CopyFromDto,
+    description: 'Required with copy',
+  })
+  @ValidateIf((o: NewDatabaseDto) => o.mode === 'copy')
+  @ValidateNested()
+  @Type(() => CopyFromDto)
+  copyFrom?: CopyFromDto;
+
+  @ApiPropertyOptional({
+    default: true,
+    description:
+      "With copy: run Odoo's neutralize on the copy (no mail, no scheduled actions, no webhooks). A copy always gets its own secret and UUID",
+  })
+  @IsOptional()
+  @IsBoolean()
+  neutralize?: boolean;
+}
+
+/** The text fields of an upload's multipart/form-data, beside its files. */
+export class UploadDatabaseDto {
+  @ApiProperty({
+    example: 'restored',
+    description: 'As for a new database: what comes after <prefix>_',
+  })
+  @IsString()
+  @Matches(DATABASE_SUFFIX, {
+    message: 'name must be 1 to 30 letters, digits and _',
+  })
+  name: string;
+
+  @ApiProperty({
+    enum: UPLOAD_FORMATS,
+    description:
+      "odoo_zip: a backup from Odoo's database manager (dump.sql, filestore/, manifest.json). pg_dump: a pg_dump custom-format archive (pg_dump -Fc), its filestore optionally as a .tar.gz",
+  })
+  @IsIn(UPLOAD_FORMATS)
+  format: UploadFormat;
+
+  @ApiPropertyOptional({
+    enum: ['true', 'false'],
+    default: 'false',
+    description:
+      "true: run Odoo's neutralize on it, and give it its own secret and UUID, as for a copy. false: it is the database moved here as it was",
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  neutralize?: 'true' | 'false';
+}
+
+export class AddedDatabaseDto {
+  @ApiProperty({ type: InstanceDatabaseDto }) database: InstanceDatabaseDto;
+
+  @ApiProperty({
+    format: 'uuid',
+    description:
+      "The instance_database run that adds it: its log is the server's run",
+  })
+  runId: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      "With create: the new database's admin password. Shown only here, never stored past its run",
+  })
+  adminPassword: string | null;
+}
+
+export class DatabaseRunDto {
+  @ApiProperty({ type: InstanceDatabaseDto }) database: InstanceDatabaseDto;
+
+  @ApiProperty({
+    format: 'uuid',
+    description: "The instance_database run: its log is the server's run",
+  })
+  runId: string;
+}
+
+export class RemoveDatabaseQuery {
+  @ApiPropertyOptional({
+    enum: ['true', 'false'],
+    default: 'true',
+    description:
+      'true: keep the database as <name>_removed_<yyyymmdd>, owned by postgres, and its files in /opt/zill/removed. false: drop both',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  keep?: 'true' | 'false';
 }

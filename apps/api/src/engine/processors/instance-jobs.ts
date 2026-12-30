@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ActivityService } from '../../modules/activity/activity.service.js';
 import { converge } from '../../modules/instances/convergence.js';
+import {
+  databasesVars,
+  mainDatabase,
+} from '../../modules/instances/databases-store.js';
 import { domainsVars } from '../../modules/instances/domain-rules.js';
 import {
   domainsOf,

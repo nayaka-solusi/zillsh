@@ -188,8 +188,29 @@ export class InstanceConfigure {
     });
   }
 
-  /** instance_configure's variables: the instance, its domains, and the two files' texts. */
-  private vars(
+  /**
+   * instance_configure's variables with both files as applied: a restart's,
+   * and those instance_database starts from (Nayaka fork).
+   */
+  async currentVars(instance: Instance, team: Team) {
+    const db = this.dataSource.manager;
+    const versions: Record<SettingsKind, SettingsVersion | null> = {
+      odoo_conf: await appliedVersion(db, instance.id, 'odoo_conf'),
+      requirements: await appliedVersion(db, instance.id, 'requirements'),
+    };
+    return this.vars(
+      instance,
+      team,
+      versions,
+      await domainsOf(db, instance.id),
+    );
+  }
+
+  /**
+   * instance_configure's variables: the instance, its domains and databases,
+   * and the two files' texts.
+   */
+  private async vars(
     instance: Instance,
     team: Team,
     versions: Record<SettingsKind, SettingsVersion | null>,

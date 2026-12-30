@@ -564,6 +564,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teams/{teamId}/servers/{serverId}/odoo-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ServersController_odooSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{teamId}/servers/{serverId}/odoo-sources/{version}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ServersController_updateOdooSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teams/{teamId}/servers/{serverId}/runs": {
         parameters: {
             query?: never;
@@ -943,6 +975,70 @@ export interface paths {
         put?: never;
         post: operations["DomainsController_check"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{teamId}/instances/{instanceId}/databases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DatabasesController_list"];
+        put?: never;
+        post: operations["DatabasesController_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{teamId}/instances/{instanceId}/databases/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DatabasesController_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}/main": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DatabasesController_makeMain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DatabasesController_remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1437,7 +1533,7 @@ export interface components {
              */
             id: string;
             /** @enum {string} */
-            kind: "update.queued" | "update.started" | "update.succeeded" | "update.failed" | "update.skipped" | "instance.created" | "instance.production_changed" | "instance.restarted" | "instance.restart_failed" | "instance.stopped" | "instance.stop_failed" | "instance.started" | "instance.start_failed" | "instance.removal_queued" | "instance.removed" | "instance.removal_failed" | "repository.attached" | "repository.detached" | "settings.queued" | "settings.applied" | "settings.failed" | "domains.queued" | "domains.applied" | "domains.failed" | "backup.queued" | "backup.succeeded" | "backup.failed" | "restore.queued" | "restore.succeeded" | "restore.failed" | "server.edited" | "server.bootstrap_queued" | "server.bootstrap_succeeded" | "server.bootstrap_failed" | "server.unreachable" | "server.recovered" | "alert.raised" | "alert.resolved" | "member.joined" | "member.removed";
+            kind: "update.queued" | "update.started" | "update.succeeded" | "update.failed" | "update.skipped" | "instance.created" | "instance.production_changed" | "instance.restarted" | "instance.restart_failed" | "instance.stopped" | "instance.stop_failed" | "instance.started" | "instance.start_failed" | "instance.removal_queued" | "instance.removed" | "instance.removal_failed" | "repository.attached" | "repository.detached" | "settings.queued" | "settings.applied" | "settings.failed" | "domains.queued" | "domains.applied" | "domains.failed" | "databases.queued" | "databases.applied" | "databases.failed" | "backup.queued" | "backup.succeeded" | "backup.failed" | "restore.queued" | "restore.succeeded" | "restore.failed" | "server.edited" | "server.bootstrap_queued" | "server.bootstrap_succeeded" | "server.bootstrap_failed" | "server.source_updated" | "server.source_failed" | "server.unreachable" | "server.recovered" | "alert.raised" | "alert.resolved" | "member.joined" | "member.removed";
             /** @description Short, built from names every member sees */
             message: string;
             /** @description A dashboard path */
@@ -1828,6 +1924,36 @@ export interface components {
             /** @description The whole log's length, the next logOffset */
             logLength: number;
         };
+        OdooSourceDto: {
+            /** @example 19.0 */
+            version: string;
+            /** @description The commit it is at; null when the server has none yet */
+            commit: string | null;
+            /** Format: date-time */
+            committedAt: string | null;
+            /** @description The commit's first line */
+            message: string | null;
+            /** @description The server's instances of this version that run it: those without an Odoo source repository of their own */
+            instances: number;
+            /**
+             * Format: uuid
+             * @description Its latest server_odoo_source run, its log under …/runs/:id
+             */
+            runId: string | null;
+        };
+        OdooSourcesDto: {
+            /** @description Each version the server has a shared source of, or an instance of, oldest version first */
+            sources: components["schemas"]["OdooSourceDto"][];
+            /** @description False when the server could not be reached: commits are null, counts are right */
+            reachable: boolean;
+        };
+        UpdateOdooSourceDto: {
+            /**
+             * @description When the commit changed, restart the running instances of that version that run it. Otherwise they run the new code from their next restart
+             * @default false
+             */
+            restart: boolean;
+        };
         ThisServerDto: {
             /** @description True when the installer prepared the machine Zillsh runs on (install.sh --this-server) and this team doesn't manage it yet */
             available: boolean;
@@ -1904,6 +2030,13 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        NewSourceDto: {
+            /**
+             * @description A checkout of Odoo itself, its branch the instance's Odoo version. SSH (read with its own deploy key) or HTTPS (public)
+             * @example git@github.com:nayaka-solusi/odoo-ce.git
+             */
+            url: string;
+        };
         NewInstanceDto: {
             /**
              * @description 2 to 32 characters: lowercase letters, digits and -, a letter first, not - last. Unique in the team; never changes
@@ -1947,6 +2080,13 @@ export interface components {
              * @default false
              */
             demo: boolean;
+            /** @description Nayaka fork: run Odoo from this repository, attached as its source repository, instead of the server's shared source (github.com/odoo/odoo). Over SSH, no update is queued: add the returned repository's deploy key, then Update now creates the database */
+            source?: components["schemas"]["NewSourceDto"];
+            /**
+             * @description Nayaka fork: the prefix of the databases added later, <prefix>_<name>. Default zill_<id>. A letter or _, then up to 23 letters, digits or _
+             * @example shop
+             */
+            databasePrefix?: string;
         };
         UpdateRepositoryDto: {
             /** @example r4n8q2xd */
@@ -2082,12 +2222,50 @@ export interface components {
             /** @description The latest update, whatever its status: a failed one leaves a running instance running */
             latestUpdate: components["schemas"]["UpdateDto"] | null;
         };
+        RepositoryDto: {
+            /** @example r4n8q2xd */
+            id: string;
+            /** @example k3x9m2pa */
+            instanceId: string;
+            /** @description 1, 2, … among Addons repositories; null for Enterprise */
+            position: number | null;
+            /** @enum {string} */
+            kind: "addons" | "enterprise" | "source";
+            url: string;
+            /** @example acme/addons */
+            name: string;
+            /** @example main */
+            branch: string;
+            /** @description Add it to the repository as a read-only deploy key. Not used for HTTPS URLs */
+            deployKey: string;
+            /** @description The push webhook's URL (content type application/json, push events only) */
+            webhookUrl: string;
+            /** @description The webhook's secret: for owners and admins, null for developers */
+            webhookSecret: string | null;
+            updateOnPush: boolean;
+            /** @description What the last update that included it deployed; null before */
+            deployedCommit: string | null;
+            deployedMessage: string | null;
+            /** Format: date-time */
+            deployedAt: string | null;
+            /** @description The commit the next update brings it to; null for its branch's head. The deployed commit when nothing waits */
+            target: string | null;
+            /**
+             * @description Its requirements.txt at the last update that included it, as text (show it as text, never markup): "" when it has none, null before
+             * @example tabulate==0.9.0
+             */
+            requirements: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
         CreatedInstanceDto: {
             instance: components["schemas"]["InstanceDetailDto"];
-            /** @description The queued update that creates its database */
-            update: components["schemas"]["UpdateDto"];
-            /** @description The password of the database's admin user. Shown only here, never stored */
-            adminPassword: string;
+            /** @description The queued update that creates its database. Null when its source repository is read over SSH (Nayaka fork): Update now creates the database once its deploy key is added */
+            update: components["schemas"]["UpdateDto"] | null;
+            /** @description The password of the database's admin user. Shown only here, never stored. Null with update */
+            adminPassword: string | null;
+            /** @description Nayaka fork: its source repository, with the deploy key to add to it, when source was given */
+            sourceRepository: components["schemas"]["RepositoryDto"] | null;
         };
         UpdateInstanceDto: {
             /** @description Owners only. Queues an update */
@@ -2097,6 +2275,11 @@ export interface components {
              * @description Owners and admins. The team's backup storage its backups go to, null to follow the team's default. Queues nothing; backups made before stay where they are
              */
             backupStorageId?: string | null;
+            /**
+             * @description Owners and admins (Nayaka fork). The prefix of the databases added from now on, <prefix>_<name>; null for zill_<id>. Renames nothing; queues nothing
+             * @example jt_erp
+             */
+            databasePrefix?: string | null;
         };
         InstanceChangeDto: {
             instance: components["schemas"]["InstanceDetailDto"];
@@ -2201,42 +2384,6 @@ export interface components {
             /** @description The daily readings of the last 30 days, today included, oldest first. The last one is the size now. Empty until the first reading */
             sizes: components["schemas"]["InstanceSizeDto"][];
         };
-        RepositoryDto: {
-            /** @example r4n8q2xd */
-            id: string;
-            /** @example k3x9m2pa */
-            instanceId: string;
-            /** @description 1, 2, … among Addons repositories; null for Enterprise */
-            position: number | null;
-            /** @enum {string} */
-            kind: "addons" | "enterprise";
-            url: string;
-            /** @example acme/addons */
-            name: string;
-            /** @example main */
-            branch: string;
-            /** @description Add it to the repository as a read-only deploy key. Not used for HTTPS URLs */
-            deployKey: string;
-            /** @description The push webhook's URL (content type application/json, push events only) */
-            webhookUrl: string;
-            /** @description The webhook's secret: for owners and admins, null for developers */
-            webhookSecret: string | null;
-            updateOnPush: boolean;
-            /** @description What the last update that included it deployed; null before */
-            deployedCommit: string | null;
-            deployedMessage: string | null;
-            /** Format: date-time */
-            deployedAt: string | null;
-            /** @description The commit the next update brings it to; null for its branch's head. The deployed commit when nothing waits */
-            target: string | null;
-            /**
-             * @description Its requirements.txt at the last update that included it, as text (show it as text, never markup): "" when it has none, null before
-             * @example tabulate==0.9.0
-             */
-            requirements: string | null;
-            /** Format: date-time */
-            createdAt: string;
-        };
         AttachRepositoryDto: {
             /**
              * @description SSH (read with the repository's own deploy key) or HTTPS (public repositories)
@@ -2244,13 +2391,13 @@ export interface components {
              */
             url: string;
             /**
-             * @description At most one enterprise repository per instance
+             * @description At most one enterprise and one source repository per instance. source (Nayaka fork): a checkout of Odoo itself that runs the instance in place of the server's shared source
              * @default addons
              * @enum {string}
              */
-            kind: "addons" | "enterprise";
+            kind: "addons" | "enterprise" | "source";
             /**
-             * @description Default main. For enterprise, always the instance's Odoo version, its default
+             * @description Default main. For enterprise and source, always the instance's Odoo version, their default
              * @example main
              */
             branch?: string;
@@ -2265,7 +2412,7 @@ export interface components {
             /** @description 1, 2, … among Addons repositories; null for Enterprise */
             position: number | null;
             /** @enum {string} */
-            kind: "addons" | "enterprise";
+            kind: "addons" | "enterprise" | "source";
             url: string;
             /** @example acme/addons */
             name: string;
@@ -2460,7 +2607,7 @@ export interface components {
             /** @example acme/addons */
             name: string;
             /** @enum {string} */
-            kind: "addons" | "enterprise";
+            kind: "addons" | "enterprise" | "source";
             /**
              * @description Its requirements.txt at the last update that included it, as text (never markup): "" when it has none, null before
              * @example tabulate==0.9.0
@@ -2664,6 +2811,119 @@ export interface components {
             main?: boolean;
             /** @description true: a 301 to the main domain. Refused on the main domain, which always serves */
             redirect?: boolean;
+        };
+        InstanceDatabaseDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Its full name on the server
+             * @example jt_erp_pre_golive
+             */
+            name: string;
+            /** @description The instance's own database: backups store it as database.dump, and the database selector lists it first. Exactly one */
+            main: boolean;
+            /**
+             * @description creating while it is added, ready once Odoo serves it, removing while it is removed
+             * @enum {string}
+             */
+            status: "creating" | "ready" | "removing";
+            /**
+             * @description Its latest change from the Databases panel; null for the database Zillsh made with the instance
+             * @enum {string|null}
+             */
+            operation: "create" | "copy" | "upload" | "remove" | "main" | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        DatabasesRunDto: {
+            /**
+             * Format: uuid
+             * @description The run's id: its log is the server's run
+             */
+            id: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "success" | "failed";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /** @description Why it failed, as the playbook said, for a failed run; otherwise null */
+            error: string | null;
+        };
+        DatabasesDto: {
+            /**
+             * @description The prefix of the databases added: a new one is <prefix>_<name>. The instance's own, or zill_<id>
+             * @example jt_erp
+             */
+            prefix: string;
+            /** @description Main first, then in the order they were added */
+            databases: components["schemas"]["InstanceDatabaseDto"][];
+            /** @description The instance's latest run adding, removing or making main a database, whatever its status; null before the first */
+            run: components["schemas"]["DatabasesRunDto"] | null;
+        };
+        CopyFromDto: {
+            /**
+             * @description This instance, or another of the team on the same server at the same Odoo version
+             * @example k3x9m2pa
+             */
+            instanceId: string;
+            /**
+             * Format: uuid
+             * @description One of that instance's ready databases
+             */
+            databaseId: string;
+        };
+        NewDatabaseDto: {
+            /**
+             * @description What comes after <prefix>_: 1 to 30 letters, digits and _. The full name is at most 40 characters
+             * @example training
+             */
+            name: string;
+            /**
+             * @description create: an empty database, base installed, with a new admin password. copy: a copy of copyFrom's. An upload goes to /upload
+             * @enum {string}
+             */
+            mode: "create" | "copy";
+            /**
+             * @description With create: as for a new instance
+             * @default en_US
+             */
+            language: string;
+            /**
+             * @description With create: as for a new instance
+             * @default
+             */
+            country: string;
+            /**
+             * @description With create
+             * @default false
+             */
+            demo: boolean;
+            /** @description Required with copy */
+            copyFrom?: components["schemas"]["CopyFromDto"];
+            /**
+             * @description With copy: run Odoo's neutralize on the copy (no mail, no scheduled actions, no webhooks). A copy always gets its own secret and UUID
+             * @default true
+             */
+            neutralize: boolean;
+        };
+        AddedDatabaseDto: {
+            database: components["schemas"]["InstanceDatabaseDto"];
+            /**
+             * Format: uuid
+             * @description The instance_database run that adds it: its log is the server's run
+             */
+            runId: string;
+            /** @description With create: the new database's admin password. Shown only here, never stored past its run */
+            adminPassword: string | null;
+        };
+        DatabaseRunDto: {
+            database: components["schemas"]["InstanceDatabaseDto"];
+            /**
+             * Format: uuid
+             * @description The instance_database run: its log is the server's run
+             */
+            runId: string;
         };
         WebhookResultDto: {
             /**
@@ -3862,7 +4122,7 @@ export interface operations {
                 /** @description Only rows older than this id, to load more. offset is ignored with it */
                 before?: string;
                 /** @description One kind (`update.failed`) or a group, the part before the dot (`update`) */
-                kind?: "update" | "instance" | "repository" | "settings" | "domains" | "backup" | "restore" | "server" | "alert" | "member" | "update.queued" | "update.started" | "update.succeeded" | "update.failed" | "update.skipped" | "instance.created" | "instance.production_changed" | "instance.restarted" | "instance.restart_failed" | "instance.stopped" | "instance.stop_failed" | "instance.started" | "instance.start_failed" | "instance.removal_queued" | "instance.removed" | "instance.removal_failed" | "repository.attached" | "repository.detached" | "settings.queued" | "settings.applied" | "settings.failed" | "domains.queued" | "domains.applied" | "domains.failed" | "backup.queued" | "backup.succeeded" | "backup.failed" | "restore.queued" | "restore.succeeded" | "restore.failed" | "server.edited" | "server.bootstrap_queued" | "server.bootstrap_succeeded" | "server.bootstrap_failed" | "server.unreachable" | "server.recovered" | "alert.raised" | "alert.resolved" | "member.joined" | "member.removed";
+                kind?: "update" | "instance" | "repository" | "settings" | "domains" | "databases" | "backup" | "restore" | "server" | "alert" | "member" | "update.queued" | "update.started" | "update.succeeded" | "update.failed" | "update.skipped" | "instance.created" | "instance.production_changed" | "instance.restarted" | "instance.restart_failed" | "instance.stopped" | "instance.stop_failed" | "instance.started" | "instance.start_failed" | "instance.removal_queued" | "instance.removed" | "instance.removal_failed" | "repository.attached" | "repository.detached" | "settings.queued" | "settings.applied" | "settings.failed" | "domains.queued" | "domains.applied" | "domains.failed" | "databases.queued" | "databases.applied" | "databases.failed" | "backup.queued" | "backup.succeeded" | "backup.failed" | "restore.queued" | "restore.succeeded" | "restore.failed" | "server.edited" | "server.bootstrap_queued" | "server.bootstrap_succeeded" | "server.bootstrap_failed" | "server.source_updated" | "server.source_failed" | "server.unreachable" | "server.recovered" | "alert.raised" | "alert.resolved" | "member.joined" | "member.removed";
             };
             header?: never;
             path: {
@@ -4802,6 +5062,98 @@ export interface operations {
                 content?: never;
             };
             /** @description A run is active, or the fingerprint does not match */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ServersController_odooSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverId: string;
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nayaka fork: the server's shared Odoo sources, read over SSH, with the instances that run each. Every role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdooSourcesDto"];
+                };
+            };
+            /** @description Not in your team */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server has no trusted host key yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ServersController_updateOdooSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverId: string;
+                version: string;
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOdooSourceDto"];
+            };
+        };
+        responses: {
+            /** @description Nayaka fork: the queued server_odoo_source run, which brings the shared source of that version to its branch's head */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDto"];
+                };
+            };
+            /** @description Not a supported Odoo version */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in your team */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server is not ready, or the source of that version is being updated already */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6294,6 +6646,262 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    DatabasesController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instanceId: string;
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The databases, main first, the prefix of new ones, and the instance's latest databases run. Every role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesDto"];
+                };
+            };
+            /** @description Not in your team, or not one of this instance's databases */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DatabasesController_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instanceId: string;
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDatabaseDto"];
+            };
+        };
+        responses: {
+            /** @description Stored as creating, with the queued instance_database run that adds it, then restarts Odoo serving it. adminPassword with create, shown only here */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedDatabaseDto"];
+                };
+            };
+            /** @description A field breaks a rule, the full name is not one Zillsh can use, or the instance to copy from is on another server or Odoo version */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Developers */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in your team, or not one of this instance's databases */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceConflictDto"];
+                };
+            };
+        };
+    };
+    DatabasesController_upload: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must be 1: a form another site posts cannot set it */
+                "x-zill-upload": string;
+            };
+            path: {
+                instanceId: string;
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        /** @description The fields of UploadDatabaseDto, and the files: dump (the Odoo backup .zip, or the pg_dump archive), filestore (only with pg_dump: a .tar.gz of its filestore). At most ZILL_UPLOAD_MAX_MB each */
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @example restored */
+                    name: string;
+                    /** @enum {string} */
+                    format: "odoo_zip" | "pg_dump";
+                    /** @enum {string} */
+                    neutralize?: "true" | "false";
+                    /** Format: binary */
+                    dump: string;
+                    /** Format: binary */
+                    filestore?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored as creating, with the queued instance_database run that restores it, then restarts Odoo serving it. The run deletes the files */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedDatabaseDto"];
+                };
+            };
+            /** @description A field breaks a rule, or dump is missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Developers */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in your team, or not one of this instance's databases */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceConflictDto"];
+                };
+            };
+        };
+    };
+    DatabasesController_makeMain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instanceId: string;
+                databaseId: string;
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The queued instance_database run that makes it the instance's own database and restarts Odoo */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseRunDto"];
+                };
+            };
+            /** @description Developers */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in your team, or not one of this instance's databases */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceConflictDto"];
+                };
+            };
+        };
+    };
+    DatabasesController_remove: {
+        parameters: {
+            query?: {
+                /** @description true: keep the database as <name>_removed_<yyyymmdd>, owned by postgres, and its files in /opt/zill/removed. false: drop both */
+                keep?: "true" | "false";
+            };
+            header?: never;
+            path: {
+                instanceId: string;
+                databaseId: string;
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Being removed by the queued instance_database run: Odoo restarts without it, then it is kept or dropped. Never the main one */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseRunDto"];
+                };
+            };
+            /** @description Developers */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in your team, or not one of this instance's databases */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready. Without code: it is the main database */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceConflictDto"];
+                };
             };
         };
     };

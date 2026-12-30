@@ -151,7 +151,7 @@ export class RepositoriesService {
           kind !== 'addons' &&
           (await manager.existsBy(Repository, {
             instanceId: instance.id,
-            kind: 'enterprise',
+            kind,
           }))
         )
           throw new ConflictException(ONE_OF[kind]);

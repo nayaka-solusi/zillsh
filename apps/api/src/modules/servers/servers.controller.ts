@@ -160,6 +160,53 @@ export class ServersController {
     );
   }
 
+  @Get(':serverId/odoo-sources')
+  @ApiOkResponse({
+    type: OdooSourcesDto,
+    description:
+      "Nayaka fork: the server's shared Odoo sources, read over SSH, with the instances that run each. Every role",
+  })
+  @ApiConflictResponse({
+    description: 'The server has no trusted host key yet',
+  })
+  odooSources(
+    @CurrentMembership() me: Membership,
+    @Param('serverId', ParseUUIDPipe) serverId: string,
+  ): Promise<OdooSourcesDto> {
+    return this.servers.odooSources(me.teamId, serverId);
+  }
+
+  @Post(':serverId/odoo-sources/:version/update')
+  @HttpCode(202)
+  @TeamRoles(...MANAGERS)
+  @ApiParam({ name: 'version', example: '19.0' })
+  @ApiAcceptedResponse({
+    type: RunDto,
+    description:
+      "Nayaka fork: the queued server_odoo_source run, which brings the shared source of that version to its branch's head",
+  })
+  @ApiBadRequestResponse({ description: 'Not a supported Odoo version' })
+  @ApiConflictResponse({
+    description:
+      'The server is not ready, or the source of that version is being updated already',
+  })
+  @ApiForbiddenResponse()
+  updateOdooSource(
+    @CurrentMembership() me: Membership,
+    @CurrentUser() user: User,
+    @Param('serverId', ParseUUIDPipe) serverId: string,
+    @Param('version') version: string,
+    @Body() body: UpdateOdooSourceDto,
+  ): Promise<RunDto> {
+    return this.servers.updateOdooSource(
+      me.teamId,
+      serverId,
+      version,
+      body.restart ?? false,
+      user.id,
+    );
+  }
+
   @Get(':serverId/runs')
   @ApiPage(RunSummaryDto, 'Newest first. `q` searches the playbook')
   async listRuns(

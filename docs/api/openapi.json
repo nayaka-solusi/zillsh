@@ -1329,6 +1329,7 @@
                 "repository",
                 "settings",
                 "domains",
+                "databases",
                 "backup",
                 "restore",
                 "server",
@@ -1358,6 +1359,9 @@
                 "domains.queued",
                 "domains.applied",
                 "domains.failed",
+                "databases.queued",
+                "databases.applied",
+                "databases.failed",
                 "backup.queued",
                 "backup.succeeded",
                 "backup.failed",
@@ -1368,6 +1372,8 @@
                 "server.bootstrap_queued",
                 "server.bootstrap_succeeded",
                 "server.bootstrap_failed",
+                "server.source_updated",
+                "server.source_failed",
                 "server.unreachable",
                 "server.recovered",
                 "alert.raised",
@@ -2738,6 +2744,131 @@
           },
           "409": {
             "description": "A run is active, or the fingerprint does not match"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "servers"
+        ]
+      }
+    },
+    "/teams/{teamId}/servers/{serverId}/odoo-sources": {
+      "get": {
+        "operationId": "ServersController_odooSources",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "teamId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nayaka fork: the server's shared Odoo sources, read over SSH, with the instances that run each. Every role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OdooSourcesDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not in your team"
+          },
+          "409": {
+            "description": "The server has no trusted host key yet"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "servers"
+        ]
+      }
+    },
+    "/teams/{teamId}/servers/{serverId}/odoo-sources/{version}/update": {
+      "post": {
+        "operationId": "ServersController_updateOdooSource",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "19.0",
+              "type": "string"
+            }
+          },
+          {
+            "name": "teamId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOdooSourceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Nayaka fork: the queued server_odoo_source run, which brings the shared source of that version to its branch's head",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a supported Odoo version"
+          },
+          "403": {
+            "description": ""
+          },
+          "404": {
+            "description": "Not in your team"
+          },
+          "409": {
+            "description": "The server is not ready, or the source of that version is being updated already"
           }
         },
         "security": [
@@ -5011,6 +5142,395 @@
         ]
       }
     },
+    "/teams/{teamId}/instances/{instanceId}/databases": {
+      "get": {
+        "operationId": "DatabasesController_list",
+        "parameters": [
+          {
+            "name": "instanceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "k3x9m2pa",
+              "type": "string"
+            }
+          },
+          {
+            "name": "teamId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The databases, main first, the prefix of new ones, and the instance's latest databases run. Every role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabasesDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not in your team, or not one of this instance's databases"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "instances"
+        ]
+      },
+      "post": {
+        "operationId": "DatabasesController_add",
+        "parameters": [
+          {
+            "name": "instanceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "k3x9m2pa",
+              "type": "string"
+            }
+          },
+          {
+            "name": "teamId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDatabaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored as creating, with the queued instance_database run that adds it, then restarts Odoo serving it. adminPassword with create, shown only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedDatabaseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field breaks a rule, the full name is not one Zillsh can use, or the instance to copy from is on another server or Odoo version"
+          },
+          "403": {
+            "description": "Developers"
+          },
+          "404": {
+            "description": "Not in your team, or not one of this instance's databases"
+          },
+          "409": {
+            "description": "code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceConflictDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "instances"
+        ]
+      }
+    },
+    "/teams/{teamId}/instances/{instanceId}/databases/upload": {
+      "post": {
+        "operationId": "DatabasesController_upload",
+        "parameters": [
+          {
+            "name": "instanceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "k3x9m2pa",
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zill-upload",
+            "in": "header",
+            "description": "Must be 1: a form another site posts cannot set it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "teamId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The fields of UploadDatabaseDto, and the files: dump (the Odoo backup .zip, or the pg_dump archive), filestore (only with pg_dump: a .tar.gz of its filestore). At most ZILL_UPLOAD_MAX_MB each",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "format",
+                  "dump"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "example": "restored"
+                  },
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "odoo_zip",
+                      "pg_dump"
+                    ]
+                  },
+                  "neutralize": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  },
+                  "dump": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "filestore": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored as creating, with the queued instance_database run that restores it, then restarts Odoo serving it. The run deletes the files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedDatabaseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field breaks a rule, or dump is missing"
+          },
+          "403": {
+            "description": "Developers"
+          },
+          "404": {
+            "description": "Not in your team, or not one of this instance's databases"
+          },
+          "409": {
+            "description": "code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceConflictDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "instances"
+        ]
+      }
+    },
+    "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}/main": {
+      "post": {
+        "operationId": "DatabasesController_makeMain",
+        "parameters": [
+          {
+            "name": "instanceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "k3x9m2pa",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "teamId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The queued instance_database run that makes it the instance's own database and restarts Odoo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Developers"
+          },
+          "404": {
+            "description": "Not in your team, or not one of this instance's databases"
+          },
+          "409": {
+            "description": "code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceConflictDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "instances"
+        ]
+      }
+    },
+    "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}": {
+      "delete": {
+        "operationId": "DatabasesController_remove",
+        "parameters": [
+          {
+            "name": "instanceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "k3x9m2pa",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keep",
+            "required": false,
+            "in": "query",
+            "description": "true: keep the database as <name>_removed_<yyyymmdd>, owned by postgres, and its files in /opt/zill/removed. false: drop both",
+            "schema": {
+              "default": "true",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "teamId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Being removed by the queued instance_database run: Odoo restarts without it, then it is kept or dropped. Never the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Developers"
+          },
+          "404": {
+            "description": "Not in your team, or not one of this instance's databases"
+          },
+          "409": {
+            "description": "code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready. Without code: it is the main database",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceConflictDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "instances"
+        ]
+      }
+    },
     "/webhooks/repositories/{repositoryId}": {
       "post": {
         "operationId": "WebhooksController_receive",
@@ -6531,6 +7051,9 @@
               "domains.queued",
               "domains.applied",
               "domains.failed",
+              "databases.queued",
+              "databases.applied",
+              "databases.failed",
               "backup.queued",
               "backup.succeeded",
               "backup.failed",
@@ -6541,6 +7064,8 @@
               "server.bootstrap_queued",
               "server.bootstrap_succeeded",
               "server.bootstrap_failed",
+              "server.source_updated",
+              "server.source_failed",
               "server.unreachable",
               "server.recovered",
               "alert.raised",
@@ -7613,6 +8138,78 @@
           "logLength"
         ]
       },
+      "OdooSourceDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "example": "19.0"
+          },
+          "commit": {
+            "type": "string",
+            "nullable": true,
+            "description": "The commit it is at; null when the server has none yet"
+          },
+          "committedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true,
+            "description": "The commit's first line"
+          },
+          "instances": {
+            "type": "number",
+            "description": "The server's instances of this version that run it: those without an Odoo source repository of their own"
+          },
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Its latest server_odoo_source run, its log under …/runs/:id"
+          }
+        },
+        "required": [
+          "version",
+          "commit",
+          "committedAt",
+          "message",
+          "instances",
+          "runId"
+        ]
+      },
+      "OdooSourcesDto": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "description": "Each version the server has a shared source of, or an instance of, oldest version first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OdooSourceDto"
+            }
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "False when the server could not be reached: commits are null, counts are right"
+          }
+        },
+        "required": [
+          "sources",
+          "reachable"
+        ]
+      },
+      "UpdateOdooSourceDto": {
+        "type": "object",
+        "properties": {
+          "restart": {
+            "type": "boolean",
+            "default": false,
+            "description": "When the commit changed, restart the running instances of that version that run it. Otherwise they run the new code from their next restart"
+          }
+        }
+      },
       "ThisServerDto": {
         "type": "object",
         "properties": {
@@ -7804,6 +8401,19 @@
           "createdAt"
         ]
       },
+      "NewSourceDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "git@github.com:nayaka-solusi/odoo-ce.git",
+            "description": "A checkout of Odoo itself, its branch the instance's Odoo version. SSH (read with its own deploy key) or HTTPS (public)"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
       "NewInstanceDto": {
         "type": "object",
         "properties": {
@@ -7854,6 +8464,19 @@
             "type": "boolean",
             "default": false,
             "description": "Load Odoo's demo data"
+          },
+          "source": {
+            "description": "Nayaka fork: run Odoo from this repository, attached as its source repository, instead of the server's shared source (github.com/odoo/odoo). Over SSH, no update is queued: add the returned repository's deploy key, then Update now creates the database",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NewSourceDto"
+              }
+            ]
+          },
+          "databasePrefix": {
+            "type": "string",
+            "example": "shop",
+            "description": "Nayaka fork: the prefix of the databases added later, <prefix>_<name>. Default zill_<id>. A letter or _, then up to 23 letters, digits or _"
           }
         },
         "required": [
@@ -8234,6 +8857,107 @@
           "latestUpdate"
         ]
       },
+      "RepositoryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "r4n8q2xd"
+          },
+          "instanceId": {
+            "type": "string",
+            "example": "k3x9m2pa"
+          },
+          "position": {
+            "type": "number",
+            "nullable": true,
+            "description": "1, 2, … among Addons repositories; null for Enterprise"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "addons",
+              "enterprise",
+              "source"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "example": "acme/addons"
+          },
+          "branch": {
+            "type": "string",
+            "example": "main"
+          },
+          "deployKey": {
+            "type": "string",
+            "description": "Add it to the repository as a read-only deploy key. Not used for HTTPS URLs"
+          },
+          "webhookUrl": {
+            "type": "string",
+            "description": "The push webhook's URL (content type application/json, push events only)"
+          },
+          "webhookSecret": {
+            "type": "string",
+            "nullable": true,
+            "description": "The webhook's secret: for owners and admins, null for developers"
+          },
+          "updateOnPush": {
+            "type": "boolean"
+          },
+          "deployedCommit": {
+            "type": "string",
+            "nullable": true,
+            "description": "What the last update that included it deployed; null before"
+          },
+          "deployedMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "deployedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "target": {
+            "type": "string",
+            "nullable": true,
+            "description": "The commit the next update brings it to; null for its branch's head. The deployed commit when nothing waits"
+          },
+          "requirements": {
+            "type": "string",
+            "nullable": true,
+            "example": "tabulate==0.9.0",
+            "description": "Its requirements.txt at the last update that included it, as text (show it as text, never markup): \"\" when it has none, null before"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "instanceId",
+          "position",
+          "kind",
+          "url",
+          "name",
+          "branch",
+          "deployKey",
+          "webhookUrl",
+          "webhookSecret",
+          "updateOnPush",
+          "deployedCommit",
+          "deployedMessage",
+          "deployedAt",
+          "target",
+          "requirements",
+          "createdAt"
+        ]
+      },
       "CreatedInstanceDto": {
         "type": "object",
         "properties": {
@@ -8241,7 +8965,9 @@
             "$ref": "#/components/schemas/InstanceDetailDto"
           },
           "update": {
-            "description": "The queued update that creates its database",
+            "nullable": true,
+            "description": "The queued update that creates its database. Null when its source repository is read over SSH (Nayaka fork): Update now creates the database once its deploy key is added",
+            "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/UpdateDto"
@@ -8250,13 +8976,25 @@
           },
           "adminPassword": {
             "type": "string",
-            "description": "The password of the database's admin user. Shown only here, never stored"
+            "nullable": true,
+            "description": "The password of the database's admin user. Shown only here, never stored. Null with update"
+          },
+          "sourceRepository": {
+            "nullable": true,
+            "description": "Nayaka fork: its source repository, with the deploy key to add to it, when source was given",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryDto"
+              }
+            ]
           }
         },
         "required": [
           "instance",
           "update",
-          "adminPassword"
+          "adminPassword",
+          "sourceRepository"
         ]
       },
       "UpdateInstanceDto": {
@@ -8271,6 +9009,12 @@
             "format": "uuid",
             "nullable": true,
             "description": "Owners and admins. The team's backup storage its backups go to, null to follow the team's default. Queues nothing; backups made before stay where they are"
+          },
+          "databasePrefix": {
+            "type": "string",
+            "nullable": true,
+            "example": "jt_erp",
+            "description": "Owners and admins (Nayaka fork). The prefix of the databases added from now on, <prefix>_<name>; null for zill_<id>. Renames nothing; queues nothing"
           }
         }
       },
@@ -8457,106 +9201,6 @@
           "sizes"
         ]
       },
-      "RepositoryDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "r4n8q2xd"
-          },
-          "instanceId": {
-            "type": "string",
-            "example": "k3x9m2pa"
-          },
-          "position": {
-            "type": "number",
-            "nullable": true,
-            "description": "1, 2, … among Addons repositories; null for Enterprise"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "addons",
-              "enterprise"
-            ]
-          },
-          "url": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string",
-            "example": "acme/addons"
-          },
-          "branch": {
-            "type": "string",
-            "example": "main"
-          },
-          "deployKey": {
-            "type": "string",
-            "description": "Add it to the repository as a read-only deploy key. Not used for HTTPS URLs"
-          },
-          "webhookUrl": {
-            "type": "string",
-            "description": "The push webhook's URL (content type application/json, push events only)"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "nullable": true,
-            "description": "The webhook's secret: for owners and admins, null for developers"
-          },
-          "updateOnPush": {
-            "type": "boolean"
-          },
-          "deployedCommit": {
-            "type": "string",
-            "nullable": true,
-            "description": "What the last update that included it deployed; null before"
-          },
-          "deployedMessage": {
-            "type": "string",
-            "nullable": true
-          },
-          "deployedAt": {
-            "format": "date-time",
-            "type": "string",
-            "nullable": true
-          },
-          "target": {
-            "type": "string",
-            "nullable": true,
-            "description": "The commit the next update brings it to; null for its branch's head. The deployed commit when nothing waits"
-          },
-          "requirements": {
-            "type": "string",
-            "nullable": true,
-            "example": "tabulate==0.9.0",
-            "description": "Its requirements.txt at the last update that included it, as text (show it as text, never markup): \"\" when it has none, null before"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "instanceId",
-          "position",
-          "kind",
-          "url",
-          "name",
-          "branch",
-          "deployKey",
-          "webhookUrl",
-          "webhookSecret",
-          "updateOnPush",
-          "deployedCommit",
-          "deployedMessage",
-          "deployedAt",
-          "target",
-          "requirements",
-          "createdAt"
-        ]
-      },
       "AttachRepositoryDto": {
         "type": "object",
         "properties": {
@@ -8569,15 +9213,16 @@
             "type": "string",
             "enum": [
               "addons",
-              "enterprise"
+              "enterprise",
+              "source"
             ],
             "default": "addons",
-            "description": "At most one enterprise repository per instance"
+            "description": "At most one enterprise and one source repository per instance. source (Nayaka fork): a checkout of Odoo itself that runs the instance in place of the server's shared source"
           },
           "branch": {
             "type": "string",
             "example": "main",
-            "description": "Default main. For enterprise, always the instance's Odoo version, its default"
+            "description": "Default main. For enterprise and source, always the instance's Odoo version, their default"
           },
           "updateOnPush": {
             "type": "boolean",
@@ -8608,7 +9253,8 @@
             "type": "string",
             "enum": [
               "addons",
-              "enterprise"
+              "enterprise",
+              "source"
             ]
           },
           "url": {
@@ -9120,7 +9766,8 @@
             "type": "string",
             "enum": [
               "addons",
-              "enterprise"
+              "enterprise",
+              "source"
             ]
           },
           "requirements": {
@@ -9605,6 +10252,238 @@
             "description": "true: a 301 to the main domain. Refused on the main domain, which always serves"
           }
         }
+      },
+      "InstanceDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "jt_erp_pre_golive",
+            "description": "Its full name on the server"
+          },
+          "main": {
+            "type": "boolean",
+            "description": "The instance's own database: backups store it as database.dump, and the database selector lists it first. Exactly one"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "creating",
+              "ready",
+              "removing"
+            ],
+            "description": "creating while it is added, ready once Odoo serves it, removing while it is removed"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "create",
+              "copy",
+              "upload",
+              "remove",
+              "main"
+            ],
+            "nullable": true,
+            "description": "Its latest change from the Databases panel; null for the database Zillsh made with the instance"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "main",
+          "status",
+          "operation",
+          "createdAt"
+        ]
+      },
+      "DatabasesRunDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The run's id: its log is the server's run"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "success",
+              "failed"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why it failed, as the playbook said, for a failed run; otherwise null"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "createdAt",
+          "finishedAt",
+          "error"
+        ]
+      },
+      "DatabasesDto": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "example": "jt_erp",
+            "description": "The prefix of the databases added: a new one is <prefix>_<name>. The instance's own, or zill_<id>"
+          },
+          "databases": {
+            "description": "Main first, then in the order they were added",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InstanceDatabaseDto"
+            }
+          },
+          "run": {
+            "nullable": true,
+            "description": "The instance's latest run adding, removing or making main a database, whatever its status; null before the first",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DatabasesRunDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "prefix",
+          "databases",
+          "run"
+        ]
+      },
+      "CopyFromDto": {
+        "type": "object",
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "example": "k3x9m2pa",
+            "description": "This instance, or another of the team on the same server at the same Odoo version"
+          },
+          "databaseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of that instance's ready databases"
+          }
+        },
+        "required": [
+          "instanceId",
+          "databaseId"
+        ]
+      },
+      "NewDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "training",
+            "description": "What comes after <prefix>_: 1 to 30 letters, digits and _. The full name is at most 40 characters"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "create",
+              "copy"
+            ],
+            "description": "create: an empty database, base installed, with a new admin password. copy: a copy of copyFrom's. An upload goes to /upload"
+          },
+          "language": {
+            "type": "string",
+            "default": "en_US",
+            "description": "With create: as for a new instance"
+          },
+          "country": {
+            "type": "string",
+            "default": "",
+            "description": "With create: as for a new instance"
+          },
+          "demo": {
+            "type": "boolean",
+            "default": false,
+            "description": "With create"
+          },
+          "copyFrom": {
+            "description": "Required with copy",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CopyFromDto"
+              }
+            ]
+          },
+          "neutralize": {
+            "type": "boolean",
+            "default": true,
+            "description": "With copy: run Odoo's neutralize on the copy (no mail, no scheduled actions, no webhooks). A copy always gets its own secret and UUID"
+          }
+        },
+        "required": [
+          "name",
+          "mode"
+        ]
+      },
+      "AddedDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "$ref": "#/components/schemas/InstanceDatabaseDto"
+          },
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The instance_database run that adds it: its log is the server's run"
+          },
+          "adminPassword": {
+            "type": "string",
+            "nullable": true,
+            "description": "With create: the new database's admin password. Shown only here, never stored past its run"
+          }
+        },
+        "required": [
+          "database",
+          "runId",
+          "adminPassword"
+        ]
+      },
+      "DatabaseRunDto": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "$ref": "#/components/schemas/InstanceDatabaseDto"
+          },
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The instance_database run: its log is the server's run"
+          }
+        },
+        "required": [
+          "database",
+          "runId"
+        ]
       },
       "WebhookResultDto": {
         "type": "object",

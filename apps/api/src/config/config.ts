@@ -118,6 +118,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (updateCheck !== 'on' && updateCheck !== 'off')
     errors.push('ZILL_UPDATE_CHECK must be on or off');
 
+  const uploadDir = env.ZILL_UPLOAD_DIR || join(tmpdir(), 'zill-uploads');
+  if (!isAbsolute(uploadDir))
+    errors.push('ZILL_UPLOAD_DIR must be an absolute path');
+  const uploadMaxMb = Number(env.ZILL_UPLOAD_MAX_MB || 20_480);
+  if (!Number.isInteger(uploadMaxMb) || uploadMaxMb < 1)
+    errors.push(
+      'ZILL_UPLOAD_MAX_MB must be a whole number of megabytes, at least 1',
+    );
+
   if (errors.length)
     throw new Error(`Invalid configuration: ${errors.join('; ')}`);
   return {

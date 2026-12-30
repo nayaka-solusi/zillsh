@@ -11,6 +11,10 @@
   environment:
     RCLONE_CONFIG: "{{ backup_secrets.path }}/rclone.conf"
   block:
+    # Which database is the instance's own, and its extra ones (Nayaka fork).
+    - name: Read the instance's databases
+      ansible.builtin.import_tasks: ../../odoo_instance/tasks/databases.yml
+
     - name: Write the storage credentials
       ansible.builtin.import_tasks: credentials.yml
 
@@ -44,7 +48,7 @@
       ansible.builtin.shell:
         cmd: |
           set -o pipefail
-          runuser -u {{ odoo_instance_user }} -- pg_dump --format=custom {{ odoo_instance_database }} \
+          runuser -u {{ odoo_instance_user }} -- pg_dump --format=custom {{ odoo_instance_database | quote }} \
             | rclone rcat {{ (backup_remote ~ '/database.dump') | quote }}
         executable: /bin/bash
         chdir: /
@@ -68,17 +72,14 @@
              else '--files-from=/dev/null' }}
       changed_when: true
 
-    # Extra databases (Nayaka fork): each beside the instance's own, as
-    # database.<name>.dump and filestore.<name>.tar.gz under the same key.
-    - name: Read the instance's extra databases
-      ansible.builtin.import_tasks: ../../odoo_instance/tasks/extra_databases.yml
-
+    # Extra databases (Nayaka fork): each beside the instance's own, under its full
+    # name, as database.<name>.dump and filestore.<name>.tar.gz under the same key.
     - name: Back up the extra databases
       ansible.builtin.shell:
         cmd: |
           set -o pipefail
-          runuser -u {{ odoo_instance_user }} -- pg_dump --format=custom {{ item }} \
-            | rclone rcat {{ (backup_remote ~ '/database.' ~ item[odoo_instance_database | length + 1:] ~ '.dump') | quote }}
+          runuser -u {{ odoo_instance_user }} -- pg_dump --format=custom {{ item | quote }} \
+            | rclone rcat {{ (backup_remote ~ '/database.' ~ item ~ '.dump') | quote }}
         executable: /bin/bash
         chdir: /
       loop: "{{ odoo_instance_extra_databases }}"
@@ -95,7 +96,7 @@
         cmd: |
           set -o pipefail
           runuser -u {{ odoo_instance_user }} -- tar --create --gzip {{ backup_tar_input }} \
-            | rclone rcat {{ (backup_remote ~ '/filestore.' ~ item.item[odoo_instance_database | length + 1:] ~ '.tar.gz') | quote }}
+            | rclone rcat {{ (backup_remote ~ '/filestore.' ~ item.item ~ '.tar.gz') | quote }}
           status=("${PIPESTATUS[@]}")
           [ "${status[0]}" -le 1 ] && [ "${status[1]}" -eq 0 ]
         executable: /bin/bash

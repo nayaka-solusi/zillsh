@@ -45,6 +45,10 @@
 - name: Stop serving the instance
   ansible.builtin.meta: flush_handlers
 
+# Which database is the instance's own, and its extra ones (Nayaka fork).
+- name: Read the instance's databases
+  ansible.builtin.import_tasks: databases.yml
+
 - name: Check for the instance's database and role
   become: true
   become_user: postgres
@@ -54,7 +58,7 @@
       - -tAc
       - >-
         SELECT EXISTS (SELECT FROM pg_database WHERE datname = '{{ odoo_instance_database }}'),
-        EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ odoo_instance_database }}')
+        EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ odoo_instance_user }}')
   register: odoo_instance_database_found
   changed_when: false
 
@@ -67,9 +71,6 @@
 
 # Extra databases (Nayaka fork) go the way of the instance's own, first: the role that
 # owns them can be dropped only once nothing of theirs depends on it.
-- name: Read the instance's extra databases
-  ansible.builtin.import_tasks: extra_databases.yml
-
 - name: Look for the extra databases
   when: odoo_instance_extra_databases | length > 0
   become: true
@@ -79,8 +80,8 @@
   register: odoo_instance_found_extra
   changed_when: false
 
-# Each renamed zill_<id>_<name>_removed_<yyyymmdd>, or with -2, -3 when that name is
-# taken, and owned by postgres, as the instance's own database below.
+# Each renamed <name>_removed_<yyyymmdd>, or with -2, -3 when that name is taken, and
+# owned by postgres, as the instance's own database below.
 - name: Keep the extra databases
   when: zill_keep_database | default(false)
   become: true
@@ -96,9 +97,9 @@
           - -v
           - ON_ERROR_STOP=1
           - -c
-          - REASSIGN OWNED BY {{ odoo_instance_database }} TO postgres
+          - REASSIGN OWNED BY {{ odoo_instance_user }} TO postgres
           - -c
-          - DROP OWNED BY {{ odoo_instance_database }}
+          - DROP OWNED BY {{ odoo_instance_user }}
       loop: "{{ odoo_instance_found_extra.stdout_lines | default([]) }}"
       changed_when: true
 
@@ -133,11 +134,11 @@
   become: true
   become_user: postgres
   ansible.builtin.command:
-    argv: [psql, -v, ON_ERROR_STOP=1, -c, "DROP DATABASE IF EXISTS {{ item }} WITH (FORCE)"]
+    argv: [psql, -v, ON_ERROR_STOP=1, -c, "DROP DATABASE IF EXISTS \"{{ item }}\" WITH (FORCE)"]
   loop: "{{ odoo_instance_found_extra.stdout_lines | default([]) }}"
   changed_when: true
 
-# Renamed zill_<id>_removed_<yyyymmdd>, or with -2, -3 when that name is taken, and
+# Renamed <its name>_removed_<yyyymmdd>, or with -2, -3 when that name is taken, and
 # owned by postgres: no instance's role can connect to it, nor take its name.
 - name: Keep the instance's database
   when: odoo_instance_keeps_database
@@ -154,9 +155,9 @@
           - -v
           - ON_ERROR_STOP=1
           - -c
-          - REASSIGN OWNED BY {{ odoo_instance_database }} TO postgres
+          - REASSIGN OWNED BY {{ odoo_instance_user }} TO postgres
           - -c
-          - DROP OWNED BY {{ odoo_instance_database }}
+          - DROP OWNED BY {{ odoo_instance_user }}
       changed_when: true
 
     - name: Choose the kept database's name
@@ -188,10 +189,10 @@
           - -c
           - >-
             BEGIN;
-            ALTER DATABASE {{ odoo_instance_database }} RENAME TO "{{ odoo_instance_kept_database.stdout }}";
+            ALTER DATABASE "{{ odoo_instance_database }}" RENAME TO "{{ odoo_instance_kept_database.stdout }}";
             ALTER DATABASE "{{ odoo_instance_kept_database.stdout }}" OWNER TO postgres;
             REVOKE ALL ON DATABASE "{{ odoo_instance_kept_database.stdout }}" FROM PUBLIC;
-            DROP ROLE IF EXISTS {{ odoo_instance_database }};
+            DROP ROLE IF EXISTS {{ odoo_instance_user }};
             COMMIT
       changed_when: true
 
@@ -209,9 +210,9 @@
       - -v
       - ON_ERROR_STOP=1
       - -c
-      - DROP DATABASE IF EXISTS {{ odoo_instance_database }} WITH (FORCE)
+      - DROP DATABASE IF EXISTS "{{ odoo_instance_database }}" WITH (FORCE)
       - -c
-      - DROP ROLE IF EXISTS {{ odoo_instance_database }}
+      - DROP ROLE IF EXISTS {{ odoo_instance_user }}
   changed_when: true
 
 - name: Look for the instance's user

@@ -11,8 +11,8 @@
     mode: "0700"
   loop: [/var/lib/postgresql/.ansible, /var/lib/postgresql/.ansible/tmp]
 
-- name: Read the instance's extra databases
-  ansible.builtin.import_tasks: extra_databases.yml
+- name: Read the instance's databases
+  ansible.builtin.import_tasks: databases.yml
 
 # Before anything changes. Zillsh never creates them: they come from a restore.
 - name: Check the extra databases exist
@@ -64,11 +64,39 @@
       register: odoo_instance_source_env
       failed_when: false
 
+    # Its own database: the first databases.txt lists (Nayaka fork), when root's own
+    # file lists one, or zill_<id>. Only one its role owns is copied.
+    - name: Look for the list of databases of instance {{ zill_copy_from }}
+      ansible.builtin.stat:
+        path: /opt/zill/instances/{{ zill_copy_from }}/databases.txt
+        follow: false
+      register: odoo_instance_source_list
+
+    - name: Read the list of databases of instance {{ zill_copy_from }}
+      when:
+        - odoo_instance_source_list.stat.exists
+        - odoo_instance_source_list.stat.isreg and odoo_instance_source_list.stat.uid == 0
+        - not odoo_instance_source_list.stat.woth and not odoo_instance_source_list.stat.wgrp
+      ansible.builtin.slurp:
+        src: /opt/zill/instances/{{ zill_copy_from }}/databases.txt
+      register: odoo_instance_source_list_read
+
+    - name: Name the database of instance {{ zill_copy_from }}
+      ansible.builtin.set_fact:
+        odoo_instance_copy_database: >-
+          {{ ((odoo_instance_source_list_read.content | default('') | b64decode).splitlines()
+              | map('regex_replace', '#.*$', '') | map('trim') | select | list + ['zill_' ~ zill_copy_from]) | first }}
+
     - name: Look for the database of instance {{ zill_copy_from }}
       become: true
       become_user: postgres
       ansible.builtin.command:
-        argv: [psql, -tAc, "SELECT 1 FROM pg_database WHERE datname = 'zill_{{ zill_copy_from }}'"]
+        argv:
+          - psql
+          - -tAc
+          - >-
+            SELECT 1 FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+            WHERE d.datname = '{{ odoo_instance_copy_database | regex_replace("'", "''") }}' AND r.rolname = 'zill_{{ zill_copy_from }}'
       register: odoo_instance_source_database
       changed_when: false
 
@@ -76,6 +104,7 @@
       ansible.builtin.assert:
         that:
           - odoo_instance_source_env.content is defined
+          - not odoo_instance_source_list.stat.exists or odoo_instance_source_list_read.content is defined
           - odoo_instance_source_database.stdout == '1'
         fail_msg: There is no instance {{ zill_copy_from }} on this server to copy from.
         quiet: true
@@ -223,8 +252,8 @@
       - -c
       - >-
         DO $$ BEGIN
-        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ odoo_instance_database }}') THEN
-        CREATE ROLE {{ odoo_instance_database }} LOGIN; RAISE NOTICE 'role created';
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ odoo_instance_user }}') THEN
+        CREATE ROLE {{ odoo_instance_user }} LOGIN; RAISE NOTICE 'role created';
         END IF; END $$
   register: odoo_instance_role
   changed_when: "'role created' in odoo_instance_role.stderr"
@@ -261,7 +290,8 @@
       {{ (['--with-demo'] if zill_demo else []) if zill_odoo_version is version('19.0', '>=')
          else ([] if zill_demo else ['--without-demo=all']) }}
   block:
-    # The role owns its database, and no other role may connect to it.
+    # The role owns its database, and no other role may connect to it. Database names
+    # are quoted: one databases.txt lists may hold capitals (Nayaka fork).
     - name: Create the instance's database, empty
       when: zill_database in ['create', 'copy']
       become: true
@@ -272,11 +302,11 @@
           - -v
           - ON_ERROR_STOP=1
           - -c
-          - DROP DATABASE IF EXISTS {{ odoo_instance_database }} WITH (FORCE)
+          - DROP DATABASE IF EXISTS "{{ odoo_instance_database }}" WITH (FORCE)
           - -c
-          - CREATE DATABASE {{ odoo_instance_database }} OWNER {{ odoo_instance_database }} TEMPLATE template0 ENCODING 'UTF8'
+          - CREATE DATABASE "{{ odoo_instance_database }}" OWNER {{ odoo_instance_user }} TEMPLATE template0 ENCODING 'UTF8'
           - -c
-          - REVOKE ALL ON DATABASE {{ odoo_instance_database }} FROM PUBLIC
+          - REVOKE ALL ON DATABASE "{{ odoo_instance_database }}" FROM PUBLIC
       changed_when: true
 
     - name: Remove the files of the dropped database

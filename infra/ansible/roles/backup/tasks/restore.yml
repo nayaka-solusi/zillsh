@@ -14,6 +14,10 @@
   vars:
     backup_http_port: "{{ backup_odoo_conf.content | b64decode | regex_search('(?<=^http_port = )[0-9]+', multiline=True) }}"
   block:
+    # Which database is the instance's own, and its extra ones (Nayaka fork).
+    - name: Read the instance's databases
+      ansible.builtin.import_tasks: ../../odoo_instance/tasks/databases.yml
+
     - name: Read the instance's Odoo configuration
       ansible.builtin.slurp:
         src: "{{ odoo_instance_home }}/odoo.conf"
@@ -52,24 +56,21 @@
         backup_missing: >-
           {{ backup_files | difference((backup_listing.stdout | default('[]', true) | from_json) | map(attribute='Name')) }}
 
-    # Extra databases (Nayaka fork): each listed one the backup holds is restored beside
-    # the instance's own and swapped in with it. One the backup lacks, as in a backup
-    # taken before it was listed, stays as it is.
-    - name: Read the instance's extra databases
-      ansible.builtin.import_tasks: ../../odoo_instance/tasks/extra_databases.yml
-
+    # Extra databases (Nayaka fork): each listed one the backup holds, under its full
+    # name, is restored beside the instance's own and swapped in with it. One the backup
+    # lacks, as in a backup taken before it was listed, stays as it is.
     - name: Note which extra databases the backup holds
       ansible.builtin.set_fact:
         backup_extra_restored: "{{ odoo_instance_extra_databases | select('in', backup_extra_dumps) | list }}"
         backup_extra_kept: "{{ odoo_instance_extra_databases | reject('in', backup_extra_dumps) | list }}"
         backup_extra_filestores: >-
           {{ backup_names | select('match', '^filestore\..+\.tar\.gz$') | map('regex_replace', '^filestore\.', '')
-             | map('regex_replace', '\.tar\.gz$', '') | map('regex_replace', '^', odoo_instance_database ~ '_') | list }}
+             | map('regex_replace', '\.tar\.gz$', '') | list }}
       vars:
         backup_names: "{{ (backup_listing.stdout | default('[]', true) | from_json) | map(attribute='Name') | list }}"
         backup_extra_dumps: >-
           {{ backup_names | select('match', '^database\..+\.dump$') | map('regex_replace', '^database\.', '')
-             | map('regex_replace', '\.dump$', '') | map('regex_replace', '^', odoo_instance_database ~ '_') | list }}
+             | map('regex_replace', '\.dump$', '') | list }}
 
     - name: Check the backup holds each extra database's filestore too
       ansible.builtin.assert:
@@ -127,13 +128,13 @@
           - -v
           - ON_ERROR_STOP=1
           - -c
-          - DROP DATABASE IF EXISTS {{ backup_restore_database }} WITH (FORCE)
+          - DROP DATABASE IF EXISTS "{{ backup_restore_database }}" WITH (FORCE)
           - -c
-          - DROP DATABASE IF EXISTS {{ backup_replaced_database }} WITH (FORCE)
+          - DROP DATABASE IF EXISTS "{{ backup_replaced_database }}" WITH (FORCE)
           - -c
-          - CREATE DATABASE {{ backup_restore_database }} OWNER {{ odoo_instance_database }} TEMPLATE template0 ENCODING 'UTF8'
+          - CREATE DATABASE "{{ backup_restore_database }}" OWNER {{ odoo_instance_user }} TEMPLATE template0 ENCODING 'UTF8'
           - -c
-          - REVOKE ALL ON DATABASE {{ backup_restore_database }} FROM PUBLIC
+          - REVOKE ALL ON DATABASE "{{ backup_restore_database }}" FROM PUBLIC
       changed_when: true
 
     # As the instance's role, which can do nothing a backup asks beyond its own database.
@@ -143,7 +144,7 @@
           set -o pipefail
           rclone cat {{ (backup_remote ~ '/database.dump') | quote }} \
             | runuser -u {{ odoo_instance_user }} -- pg_restore --no-owner --no-privileges --exit-on-error \
-                --dbname={{ backup_restore_database }}
+                --dbname={{ backup_restore_database | quote }}
         executable: /bin/bash
         chdir: /
       changed_when: true
@@ -173,13 +174,13 @@
           - -v
           - ON_ERROR_STOP=1
           - -c
-          - DROP DATABASE IF EXISTS {{ item }}_restore WITH (FORCE)
+          - DROP DATABASE IF EXISTS "{{ item }}_restore" WITH (FORCE)
           - -c
-          - DROP DATABASE IF EXISTS {{ item }}_old WITH (FORCE)
+          - DROP DATABASE IF EXISTS "{{ item }}_old" WITH (FORCE)
           - -c
-          - CREATE DATABASE {{ item }}_restore OWNER {{ odoo_instance_database }} TEMPLATE template0 ENCODING 'UTF8'
+          - CREATE DATABASE "{{ item }}_restore" OWNER {{ odoo_instance_user }} TEMPLATE template0 ENCODING 'UTF8'
           - -c
-          - REVOKE ALL ON DATABASE {{ item }}_restore FROM PUBLIC
+          - REVOKE ALL ON DATABASE "{{ item }}_restore" FROM PUBLIC
       loop: "{{ backup_extra_restored }}"
       changed_when: true
 
@@ -187,9 +188,9 @@
       ansible.builtin.shell:
         cmd: |
           set -o pipefail
-          rclone cat {{ (backup_remote ~ '/database.' ~ item[odoo_instance_database | length + 1:] ~ '.dump') | quote }} \
+          rclone cat {{ (backup_remote ~ '/database.' ~ item ~ '.dump') | quote }} \
             | runuser -u {{ odoo_instance_user }} -- pg_restore --no-owner --no-privileges --exit-on-error \
-                --dbname={{ item }}_restore
+                --dbname={{ (item ~ '_restore') | quote }}
         executable: /bin/bash
         chdir: /
       loop: "{{ backup_extra_restored }}"
@@ -246,7 +247,7 @@
           set -o pipefail
           rm -rf -- {{ (backup_fs ~ '_restore') | quote }} {{ (backup_fs ~ '_old') | quote }}
           install -d -m 0750 -o {{ odoo_instance_user }} -g {{ odoo_instance_user }} -- {{ (backup_fs ~ '_restore') | quote }}
-          rclone cat {{ (backup_remote ~ '/filestore.' ~ item[odoo_instance_database | length + 1:] ~ '.tar.gz') | quote }} \
+          rclone cat {{ (backup_remote ~ '/filestore.' ~ item ~ '.tar.gz') | quote }} \
             | runuser -u {{ odoo_instance_user }} -- tar --extract --gzip --directory={{ (backup_fs ~ '_restore') | quote }}
         executable: /bin/bash
         chdir: /
@@ -288,10 +289,10 @@
               - -c
               - >-
                 BEGIN;
-                ALTER DATABASE {{ odoo_instance_database }} RENAME TO {{ backup_replaced_database }};
-                ALTER DATABASE {{ backup_restore_database }} RENAME TO {{ odoo_instance_database }};
-                {% for d in backup_extra_restored %}ALTER DATABASE {{ d }} RENAME TO {{ d }}_old;
-                ALTER DATABASE {{ d }}_restore RENAME TO {{ d }}; {% endfor %}
+                ALTER DATABASE "{{ odoo_instance_database }}" RENAME TO "{{ backup_replaced_database }}";
+                ALTER DATABASE "{{ backup_restore_database }}" RENAME TO "{{ odoo_instance_database }}";
+                {% for d in backup_extra_restored %}ALTER DATABASE "{{ d }}" RENAME TO "{{ d }}_old";
+                ALTER DATABASE "{{ d }}_restore" RENAME TO "{{ d }}"; {% endfor %}
                 COMMIT
           changed_when: true
 
@@ -369,8 +370,8 @@
       ansible.builtin.command:
         argv: >-
           {{ ['psql', '-v', 'ON_ERROR_STOP=1']
-             + backup_leftovers | map('regex_replace', '^', '--command=DROP DATABASE IF EXISTS ')
-               | map('regex_replace', '$', ' WITH (FORCE)') | list }}
+             + backup_leftovers | map('regex_replace', '^', '--command=DROP DATABASE IF EXISTS "')
+               | map('regex_replace', '$', '" WITH (FORCE)') | list }}
       vars:
         backup_leftovers: "{{ ([odoo_instance_database] + odoo_instance_extra_databases) | product(['_restore', '_old']) | map('join') | list }}"
       register: backup_drop

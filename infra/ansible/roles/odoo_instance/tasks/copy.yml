@@ -8,15 +8,15 @@
   ansible.builtin.shell:
     cmd: >-
       set -o pipefail;
-      pg_dump --format=custom zill_{{ zill_copy_from }}
+      pg_dump --format=custom {{ odoo_instance_copy_database | quote }}
       | pg_restore --no-owner --no-privileges --exit-on-error
-      --role={{ odoo_instance_database }} --dbname={{ odoo_instance_database }}
+      --role={{ odoo_instance_user }} --dbname={{ odoo_instance_database | quote }}
     executable: /bin/bash
   changed_when: true
 
 - name: Check for the files of instance {{ zill_copy_from }}
   ansible.builtin.stat:
-    path: /opt/zill/instances/{{ zill_copy_from }}/data/filestore/zill_{{ zill_copy_from }}
+    path: /opt/zill/instances/{{ zill_copy_from }}/data/filestore/{{ odoo_instance_copy_database }}
   register: odoo_instance_source_files
 
 - name: Remove this instance's old files

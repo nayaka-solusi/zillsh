@@ -151,18 +151,20 @@ An instance's database can be made a copy of another instance's on the same serv
 3. Odoo's own `neutralize` runs on the copy: mail servers disabled and their credentials removed, scheduled actions stopped, webhooks cut, `database.is_neutralized` set. When the copy's mail is caught, the mail server neutralizing adds at host `invalid` is removed, so `odoo.conf`'s Mailpit applies.
 4. The copy gets its own `database.secret`, `database.uuid` and `web.base.url`, as Odoo's own database duplication does, so tokens signed on the copy are worthless in the source.
 
-## Extra databases (Nayaka fork)
+## Databases (Nayaka fork)
 
-An instance may serve more than one database, as a single Odoo with a database selector does. Upstream Zillsh has one database per instance; this fork adds the others without touching the api or the dashboard.
+An instance may keep the names its databases had elsewhere, and serve more than one, as a single Odoo with a database selector does. Upstream Zillsh has one database per instance, `zill_<id>`; this fork changes neither the api's data nor the dashboard.
 
-- **The list:** `/opt/zill/instances/<id>/databases.txt`, root's, mode `0644`, one name per line (`#` starts a comment). Each name is a lowercase letter then up to 29 lowercase letters, digits or `_`, never ending in `restore` or `old` and never holding `removed`. Name `training` is database `zill_<id>_training`, owned by the instance's role, with its files in `data/filestore/zill_<id>_training/`. A file not root's, writable by others or a link fails every run that reads it.
-- **Zillsh never creates them:** they come from a restore (`pg_restore` as the instance's role into a database it owns, and the filestore copied in, owned by the instance user). A deploy whose list names a database the server lacks fails before it changes anything.
-- **odoo.conf:** `db_name` lists every database, the instance's own first, and `dbfilter` matches exactly those, so crons run in all of them and a deploy's module upgrades reach all of them. `list_db = True`, so the login page offers Odoo's database selector.
-- **The site:** Odoo's database manager stays shut: Nginx answers `403` for `/web/database/manager`, `create`, `duplicate`, `drop`, `backup`, `restore` and `change_password`. The selector and `/web/database/list` pass.
-- **Backups** hold each one beside the instance's own, under the same key: `database.<name>.dump` and `filestore.<name>.tar.gz`. A **restore** swaps in every listed database the backup holds in the same transaction as the instance's own; one the backup lacks stays as it is.
-- **Removing the instance** drops them, or with `zill_keep_database` keeps each as `zill_<id>_<name>_removed_<yyyymmdd>`, owned by postgres.
-- **Copying an instance** copies only its own database: the target's extra databases stay as they are.
-- **Adding or taking one off:** edit the list as root, then restart the instance from the dashboard (any settings save or update rewrites `odoo.conf` and the site). Taking a name off the list leaves its database on the server, no longer served or backed up.
+- **The list:** `/opt/zill/instances/<id>/databases.txt`, root's, mode `0644`, one full database name per line (`#` starts a comment). The first is the instance's own database, in place of `zill_<id>`; the others are extra databases served beside it. No file, or an empty one: `zill_<id>` alone, as upstream. A file not root's, writable by others or a link fails every run that reads it.
+- **Names:** a letter or `_`, then up to 39 letters (either case), digits or `_`; never ending in `_restore` or `_old`, never holding `_removed_`, never `postgres`, `template0` or `template1`, and a `zill_` name only `zill_<id>` or `zill_<id>_…`. Each database is owned by the instance's role `zill_<id>`, with its files in `data/filestore/<name>/`. A listed database another role owns fails every run that reads the list, before anything changes.
+- **Zillsh never creates extra ones:** they come from a restore (`pg_restore` as the instance's role into a database it owns, and the filestore copied in, owned by the instance user). A deploy whose list names an extra database the server lacks fails before it changes anything. A deploy that creates the instance's database creates it under the first name.
+- **odoo.conf:** `db_name` lists every database, the instance's own first, and `dbfilter` matches exactly those, so crons run in all of them and a deploy's module upgrades reach all of them, one database a run. With extra databases `list_db = True`, so the login page offers Odoo's database selector.
+- **The site:** with extra databases Odoo's database manager stays shut: Nginx answers `403` for `/web/database/manager`, `create`, `duplicate`, `drop`, `backup`, `restore` and `change_password`. The selector and `/web/database/list` pass.
+- **Backups** hold the instance's own database as `database.dump` and `filestore.tar.gz`, whatever its name, and each extra one beside it under its full name: `database.<name>.dump` and `filestore.<name>.tar.gz`. A **restore** swaps in every listed extra database the backup holds in the same transaction as the instance's own; one the backup lacks stays as it is.
+- **Removing the instance** drops them, or with `zill_keep_database` keeps each as `<name>_removed_<yyyymmdd>`, owned by postgres.
+- **Copying an instance** copies the source's own database, whatever its name, into the target's own: the target's extra databases stay as they are.
+- **Sizes:** the daily reading counts every database the instance's role owns and its whole `data/filestore/`. The dashboard's Database panel still names `zill_<id>`.
+- **Changing the list:** edit it as root, then save a setting or run an update (both rewrite `odoo.conf` and the site; a restart alone does not). Taking a name off the list leaves its database on the server, no longer served or backed up. Renaming a database means stopping the instance, renaming the database and its `data/filestore/` folder, and listing the new name.
 
 ## Odoo source repository (Nayaka fork)
 

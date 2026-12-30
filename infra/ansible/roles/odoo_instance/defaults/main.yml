@@ -6,9 +6,10 @@ odoo_instance_unit: "zill-odoo@{{ zill_instance_id }}"
 odoo_instance_vhost: "zill-{{ zill_instance_id }}.conf"
 odoo_instance_source: "/opt/zill/src/{{ zill_odoo_version }}/odoo"
 
-# Extra databases (Nayaka fork, server-layout.md, Extra databases): beside zill_<id>, an
-# instance may serve zill_<id>_<name> for each name root lists in this file, one per
-# line. tasks/extra_databases.yml reads it into odoo_instance_extra_databases.
+# The instance's databases (Nayaka fork, server-layout.md, Databases): root may list
+# them by full name in this file, one per line, the first in place of zill_<id> and the
+# others served beside it. tasks/databases.yml reads it into odoo_instance_database and
+# odoo_instance_extra_databases.
 odoo_instance_databases_file: "{{ odoo_instance_home }}/databases.txt"
 odoo_instance_extra_databases: []
 odoo_instance_all_databases: "{{ [odoo_instance_database] + odoo_instance_extra_databases }}"

@@ -20,7 +20,7 @@ describe('size readings', () => {
     expect(oldestKeptDay(new Date('2026-12-14T00:00:00Z'))).toBe('2026-09-16');
   });
 
-  it('read the database as its own role, and the filestore at idle priority', () => {
+  it("read the role's databases as that role, and the filestores at idle priority", () => {
     expect(databaseSizeCommand('k3x9m2pa')).toEqual([
       'sudo',
       '-n',
@@ -32,9 +32,9 @@ describe('size readings', () => {
       '-t',
       '-A',
       '-d',
-      'zill_k3x9m2pa',
+      'postgres',
       '-c',
-      'SELECT pg_database_size(current_database())',
+      'SELECT coalesce(sum(pg_database_size(oid)), 0) FROM pg_database WHERE datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user)',
     ]);
     expect(filestoreSizeCommand('k3x9m2pa')).toEqual([
       'sudo',
@@ -49,7 +49,7 @@ describe('size readings', () => {
       '19',
       'du',
       '-sb',
-      '/opt/zill/instances/k3x9m2pa/data/filestore/zill_k3x9m2pa',
+      '/opt/zill/instances/k3x9m2pa/data/filestore',
     ]);
   });
 

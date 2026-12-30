@@ -18,7 +18,12 @@ export const utcDay = (at: Date) => at.toISOString().slice(0, 10);
 export const oldestKeptDay = (now: Date) =>
   utcDay(new Date(now.getTime() - (KEEP_DAYS - 1) * DAY_MS));
 
-/** The database's size, read as its own role over peer authentication. */
+/**
+ * The size of the databases the instance's role owns, read as that role over peer
+ * authentication from the postgres database: its own, zill_<id> or the one its
+ * databases.txt names first, and any extra ones (Nayaka fork, server-layout.md,
+ * Databases).
+ */
 export function databaseSizeCommand(instanceId: string): string[] {
   const user = `zill_${checked(instanceId)}`;
   return [
@@ -32,13 +37,16 @@ export function databaseSizeCommand(instanceId: string): string[] {
     '-t',
     '-A',
     '-d',
-    user,
+    'postgres',
     '-c',
-    'SELECT pg_database_size(current_database())',
+    'SELECT coalesce(sum(pg_database_size(oid)), 0) FROM pg_database WHERE datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user)',
   ];
 }
 
-/** The filestore's size, read at the lowest disk and CPU priority. */
+/**
+ * The size of the filestores of all the instance's databases, read at the lowest disk
+ * and CPU priority.
+ */
 export function filestoreSizeCommand(instanceId: string): string[] {
   const id = checked(instanceId);
   return [
@@ -54,7 +62,7 @@ export function filestoreSizeCommand(instanceId: string): string[] {
     '19',
     'du',
     '-sb',
-    `/opt/zill/instances/${id}/data/filestore/zill_${id}`,
+    `/opt/zill/instances/${id}/data/filestore`,
   ];
 }
 

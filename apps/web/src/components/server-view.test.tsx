@@ -37,6 +37,7 @@ test("a developer sees the status, facts and log, but no controls", () => {
   render(
     <ServerView
       team={{ id: "t1" }}
+      odooSources={{ reachable: true, sources: [] }}
       initialServer={ready}
       initialRun={{ ...ready.latestRun, log: "PLAY RECAP\n", logLength: 11 }}
       canManage={false}
@@ -65,6 +66,7 @@ test("while a run is active it asks every 2 seconds, appends only new lines, and
   render(
     <ServerView
       team={{ id: "t1" }}
+      odooSources={{ reachable: true, sources: [] }}
       initialServer={{ ...server, status: "bootstrapping", facts: null, latestRun: running }}
       initialRun={{ ...running, log: "line 1\n", logLength: 7 }}
       canManage
@@ -89,6 +91,7 @@ test("an owner bootstraps again from the page header; deleting is in its ⋯ men
   render(
     <ServerView
       team={{ id: "t1" }}
+      odooSources={{ reachable: true, sources: [] }}
       initialServer={ready}
       initialRun={{ ...ready.latestRun, log: "PLAY RECAP\n", logLength: 11 }}
       canManage
@@ -115,6 +118,7 @@ test("the server Zillsh runs on says so, and that the installer installed its ke
   render(
     <ServerView
       team={{ id: "t1" }}
+      odooSources={{ reachable: true, sources: [] }}
       initialServer={{ ...ready, host: "host.docker.internal", user: "root", thisServer: true }}
       initialRun={{ ...ready.latestRun, log: "PLAY RECAP\n", logLength: 11 }}
       canManage
@@ -155,6 +159,7 @@ test("a failed bootstrap: a banner with its step and error, and Retry, which boo
   render(
     <ServerView
       team={{ id: "t1" }}
+      odooSources={{ reachable: true, sources: [] }}
       initialServer={unreachable}
       initialRun={{ ...unreachable.latestRun, log: failedLog, logLength: failedLog.length }}
       canManage
@@ -176,6 +181,7 @@ test("a developer sees the failed bootstrap's banner without Retry", () => {
   render(
     <ServerView
       team={{ id: "t1" }}
+      odooSources={{ reachable: true, sources: [] }}
       initialServer={unreachable}
       initialRun={{ ...unreachable.latestRun, log: failedLog, logLength: failedLog.length }}
       canManage={false}
@@ -189,6 +195,7 @@ test("Edit sends only what changed; a new host warns first, then the steps of a 
   render(
     <ServerView
       team={{ id: "t1" }}
+      odooSources={{ reachable: true, sources: [] }}
       initialServer={unreachable}
       initialRun={{ ...unreachable.latestRun, log: failedLog, logLength: failedLog.length }}
       canManage
@@ -245,6 +252,7 @@ test("a new port or user warns without DNS; a 409 shows its message in the dialo
   render(
     <ServerView
       team={{ id: "t1" }}
+      odooSources={{ reachable: true, sources: [] }}
       initialServer={ready}
       initialRun={{ ...ready.latestRun, log: "PLAY RECAP\n", logLength: 11 }}
       canManage
@@ -269,6 +277,7 @@ test("This server edits only its name", async () => {
   render(
     <ServerView
       team={{ id: "t1" }}
+      odooSources={{ reachable: true, sources: [] }}
       initialServer={{ ...ready, host: "host.docker.internal", user: "root", thisServer: true }}
       initialRun={{ ...ready.latestRun, log: "PLAY RECAP\n", logLength: 11 }}
       canManage

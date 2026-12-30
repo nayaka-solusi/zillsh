@@ -1,41 +1,19 @@
-# The instance's databases (Nayaka fork, server-layout.md, Databases). Root may list
-# them in databases.txt, by their full names, one per line: the first is the instance's
-# own database in place of zill_<id>, the others extra ones Odoo serves beside it. Sets
-# odoo_instance_database and odoo_instance_extra_databases. No file, or an empty one:
-# zill_<id> alone, as upstream.
-# The file must be root's: the instance user owns its home, so a file of theirs, or a
-# link, could make Zillsh serve, back up or drop databases it was never meant to.
+# The instance's databases (Nayaka fork, server-layout.md, Databases): zill_databases,
+# from the engine, lists them by full name, the instance's own first, the others extra
+# databases Odoo serves beside it. Sets odoo_instance_database and
+# odoo_instance_extra_databases. Without it, or empty: zill_<id> alone, as upstream.
 
-- name: Look for the instance's list of databases
-  ansible.builtin.stat:
-    path: "{{ odoo_instance_databases_file }}"
-    follow: false
-  register: odoo_instance_databases_stat
-
-- name: Check the list of databases is root's own file
-  when: odoo_instance_databases_stat.stat.exists
+- name: Check the list of databases
   ansible.builtin.assert:
     that:
-      - odoo_instance_databases_stat.stat.isreg
-      - odoo_instance_databases_stat.stat.uid == 0
-      - not odoo_instance_databases_stat.stat.woth
-      - not odoo_instance_databases_stat.stat.wgrp
-    fail_msg: >-
-      {{ odoo_instance_databases_file }} must be a regular file owned by root and writable by root
-      alone, since Zillsh serves, backs up and drops the databases it lists.
+      - odoo_instance_listed_databases is sequence and odoo_instance_listed_databases is not string
+      - odoo_instance_listed_databases is not mapping
+      - odoo_instance_listed_databases | reject('string') | list | length == 0
+      - odoo_instance_listed_databases | unique | length == odoo_instance_listed_databases | length
+    fail_msg: zill_databases must be a list of different database names.
     quiet: true
-
-- name: Read the instance's list of databases
-  when: odoo_instance_databases_stat.stat.exists
-  ansible.builtin.slurp:
-    src: "{{ odoo_instance_databases_file }}"
-  register: odoo_instance_databases_read
-
-- name: Note the databases the list names
-  ansible.builtin.set_fact:
-    odoo_instance_listed_databases: >-
-      {{ (odoo_instance_databases_read.content | default('') | b64decode).splitlines()
-         | map('regex_replace', '#.*$', '') | map('trim') | select | unique | list }}
+  vars:
+    odoo_instance_listed_databases: "{{ zill_databases | default([], true) }}"
 
 # A letter or _, then letters, digits and _, 40 at most: a removal adds
 # _removed_<yyyymmdd>-<n>, and Postgres cuts names at 63 bytes. Either case, as Odoo's
@@ -46,11 +24,12 @@
   ansible.builtin.assert:
     that: odoo_instance_bad_names | length == 0
     fail_msg: >-
-      {{ odoo_instance_databases_file }} lists names Zillsh can't use: {{ odoo_instance_bad_names | join(', ') }}.
+      zill_databases names databases Zillsh can't use: {{ odoo_instance_bad_names | join(', ') }}.
       A name is a letter or _, then up to 39 letters, digits or _; it neither ends in _restore
       or _old nor holds _removed_, and is not Postgres's own nor another instance's zill_ name.
     quiet: true
   vars:
+    odoo_instance_listed_databases: "{{ zill_databases | default([], true) }}"
     odoo_instance_bad_names: >-
       {{ (odoo_instance_listed_databases | reject('match', '^[A-Za-z_][A-Za-z0-9_]{0,39}$') | list
           + odoo_instance_listed_databases | select('search', '(_restore|_old)$|_removed_') | list
@@ -61,7 +40,7 @@
 # Those already on the server: a database another role owns is never served, backed
 # up, replaced or dropped as this instance's.
 - name: Check the listed databases are the instance's own
-  when: odoo_instance_listed_databases | length > 0
+  when: zill_databases | default([], true) | length > 0
   block:
     - name: Look for listed databases the instance's role doesn't own
       become: true
@@ -72,7 +51,7 @@
           - -tAc
           - >-
             SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
-            WHERE d.datname IN ('{{ odoo_instance_listed_databases | join("', '") }}')
+            WHERE d.datname IN ('{{ zill_databases | join("', '") }}')
             AND r.rolname <> '{{ odoo_instance_user }}'
       register: odoo_instance_foreign_databases
       changed_when: false
@@ -81,12 +60,12 @@
       ansible.builtin.assert:
         that: odoo_instance_foreign_databases.stdout_lines | length == 0
         fail_msg: >-
-          {{ odoo_instance_databases_file }} lists {{ odoo_instance_foreign_databases.stdout_lines | join(', ') }},
+          zill_databases names {{ odoo_instance_foreign_databases.stdout_lines | join(', ') }},
           which {{ odoo_instance_user }} doesn't own: Zillsh serves only the instance's own databases.
         quiet: true
 
 - name: Name the instance's databases
-  when: odoo_instance_listed_databases | length > 0
+  when: zill_databases | default([], true) | length > 0
   ansible.builtin.set_fact:
-    odoo_instance_database: "{{ odoo_instance_listed_databases[0] }}"
-    odoo_instance_extra_databases: "{{ odoo_instance_listed_databases[1:] }}"
+    odoo_instance_database: "{{ zill_databases[0] }}"
+    odoo_instance_extra_databases: "{{ zill_databases[1:] }}"

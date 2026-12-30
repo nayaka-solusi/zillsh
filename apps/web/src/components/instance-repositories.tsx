@@ -320,25 +320,26 @@ function EditForm({
 }) {
   const hydrated = useHydrated();
   const id = useId();
-  const enterprise = repository.kind === "enterprise";
+  // Enterprise and the Odoo source are both locked to the instance's Odoo version.
+  const fixedBranch = repository.kind !== "addons";
   const [branch, setBranch] = useState(repository.branch);
   const [updateOnPush, setUpdateOnPush] = useState(repository.updateOnPush);
   const [errors, setErrors] = useState<ReturnType<typeof fieldErrors<"branch" | "updateOnPush">>>();
   const [pending, startTransition] = useTransition();
-  const branchChanged = !enterprise && branch.trim() !== repository.branch;
+  const branchChanged = !fixedBranch && branch.trim() !== repository.branch;
   // Before its first deploy, a new branch queues nothing (as attaching doesn't).
   const deployed = repository.deployedCommit !== null;
   const branches = useBranchListing();
   const { load } = branches;
 
   useEffect(() => {
-    if (enterprise) return;
+    if (fixedBranch) return;
     const path = { teamId, instanceId: instance.id, repositoryId: repository.id };
     const started = setTimeout(() =>
       load(() => api.GET("/teams/{teamId}/instances/{instanceId}/repositories/{repositoryId}/branches", { params: { path } })),
     );
     return () => clearTimeout(started);
-  }, [enterprise, load, teamId, instance.id, repository.id]);
+  }, [fixedBranch, load, teamId, instance.id, repository.id]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -374,12 +375,12 @@ function EditForm({
         id={`${id}-branch`}
         listing={branches.listing}
         value={branch}
-        readOnly={enterprise}
+        readOnly={fixedBranch}
         onChange={setBranch}
         onTypeInstead={branches.typeInstead}
         error={errors?.byField.branch?.join(" ")}
         help={
-          enterprise
+          fixedBranch
             ? `Locked to the instance's Odoo version, ${instance.odooVersion}.`
             : deployed
               ? "Changing it queues an update to the new branch's latest commit, which restarts Odoo."

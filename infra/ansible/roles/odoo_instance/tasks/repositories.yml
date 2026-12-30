@@ -34,7 +34,8 @@
     # checkout) and the commit's first line. Exits 3 when the commit is not there.
     - name: Fetch each repository
       ansible.builtin.command:
-        argv: [sh, -c, "{{ odoo_instance_fetch }}", sh, "{{ item.url }}", "{{ item.branch }}", "{{ item.commit }}", "{{ item.id }}"]
+        argv: [sh, -c, "{{ odoo_instance_fetch }}", sh, "{{ item.url }}", "{{ item.branch }}", "{{ item.commit }}", "{{ item.id }}",
+               "{{ '1' if item.kind == 'source' else '' }}"]
         chdir: "{{ odoo_instance_home }}/repos"
       environment:
         GIT_TERMINAL_PROMPT: "0"
@@ -42,16 +43,21 @@
           {{ odoo_instance_git_ssh }}{{ (' -o IdentitiesOnly=yes -i ' ~ odoo_instance_home ~ '/.ssh/repo_' ~ item.id ~ '.new')
                                         if item.keyed else '' }}
       vars:
+        # An Odoo source repository (Nayaka fork) is fetched shallow: Odoo's history
+        # is gigabytes. A commit it doesn't have is fetched on its own.
         odoo_instance_fetch: |
-          url=$1 branch=$2 commit=$3 dir=$4
+          url=$1 branch=$2 commit=$3 dir=$4 shallow=${5:+--depth=1}
           if [ -d "$dir/.git" ]; then
             current=$(git -C "$dir" rev-parse --quiet --verify 'HEAD^{commit}') || current=
-            git -C "$dir" fetch --quiet --no-tags --force "$url" "+refs/heads/$branch:refs/remotes/origin/$branch" || exit 1
+            git -C "$dir" fetch --quiet --no-tags --force $shallow "$url" "+refs/heads/$branch:refs/remotes/origin/$branch" || exit 1
           else
             current=
-            git clone --quiet --no-checkout --single-branch --branch "$branch" "$url" "$dir" || exit 1
+            git clone --quiet --no-checkout --single-branch $shallow --branch "$branch" "$url" "$dir" || exit 1
           fi
           target=${commit:-refs/remotes/origin/$branch}
+          if [ -n "$shallow" ] && [ -n "$commit" ] && ! git -C "$dir" rev-parse --quiet --verify "$commit^{commit}" >/dev/null; then
+            git -C "$dir" fetch --quiet --no-tags $shallow "$url" "$commit" || exit 3
+          fi
           git -C "$dir" rev-parse --quiet --verify "$target^{commit}" || exit 3
           printf '%s\n' "$current"
           git -C "$dir" log -1 --format=%s "$target^{commit}" --
@@ -174,51 +180,49 @@
       vars:
         odoo_instance_failed: "{{ ansible_failed_result.results | default([]) | selectattr('failed', 'defined') | selectattr('failed') | list }}"
 
-# Odoo source repository (Nayaka fork, server-layout.md): an attached repository that
-# is a checkout of Odoo itself, such as a fork of odoo/odoo, runs the instance in place
-# of the shared source. Read as the instance user, who owns the checkouts.
-- name: Look for a repository that is Odoo's own source
-  become: true
-  become_user: "{{ odoo_instance_user }}"
-  ansible.builtin.command:
-    argv: >-
-      {{ ['python3', '-c', odoo_instance_source_probe]
-         + odoo_instance_repositories | map(attribute='id') | map('regex_replace', '^', 'repos/') | list }}
-    chdir: "{{ odoo_instance_home }}"
+# Odoo source repository (Nayaka fork, server-layout.md): the repository of kind source,
+# a checkout of Odoo itself such as a fork of odoo/odoo, runs the instance in place of
+# the shared source. Read as the instance user, who owns the checkouts.
+- name: Check the Odoo source repository
+  when: odoo_instance_source_repositories | length > 0
   vars:
-    odoo_instance_source_probe: |
-      import json, os, re, sys
-      found = {}
-      for path in sys.argv[1:]:
+    odoo_instance_source_repositories: "{{ odoo_instance_repositories | selectattr('kind', 'eq', 'source') | list }}"
+  block:
+    - name: Read the Odoo version of the source repository
+      become: true
+      become_user: "{{ odoo_instance_user }}"
+      ansible.builtin.command:
+        argv: ['python3', '-c', "{{ odoo_instance_source_probe }}", "repos/{{ odoo_instance_source_repositories[0].id }}"]
+        chdir: "{{ odoo_instance_home }}"
+      vars:
+        odoo_instance_source_probe: |
+          import os, re, sys
+          path = sys.argv[1]
           release = os.path.join(path, 'odoo', 'release.py')
-          if os.path.isfile(os.path.join(path, 'odoo-bin')) and os.path.isfile(release):
-              with open(release) as f:
-                  m = re.search(r"^version_info\s*=\s*\(\s*'?(?:saas~)?(\d+)'?\s*,\s*(\d+)", f.read(), re.M)
-              found[os.path.basename(path)] = '%s.%s' % m.groups() if m else ''
-      print(json.dumps(found))
-  register: odoo_instance_source_probed
-  changed_when: false
+          if not (os.path.isfile(os.path.join(path, 'odoo-bin')) and os.path.isfile(release)):
+              sys.exit('it has no odoo-bin and odoo/release.py at its root, so it is not a source of Odoo')
+          with open(release) as f:
+              m = re.search(r"^version_info\s*=\s*\(\s*'?(?:saas~)?(\d+)'?\s*,\s*(\d+)", f.read(), re.M)
+          print('%s.%s' % m.groups() if m else '')
+      register: odoo_instance_source_probed
+      changed_when: false
+      failed_when: false
 
-- name: Check the instance has one Odoo source of its version
-  ansible.builtin.assert:
-    that:
-      - odoo_instance_source_found | length <= 1
-      - odoo_instance_source_found.values() | reject('eq', zill_odoo_version) | list | length == 0
-    fail_msg: >-
-      {{ ('Repositories ' ~ odoo_instance_source_found.keys() | join(' and ') ~ ' are each a source of Odoo; attach one at most.')
-         if odoo_instance_source_found | length > 1
-         else ('Repository ' ~ odoo_instance_source_found.keys() | join('') ~ ' is the source of Odoo '
-               ~ (odoo_instance_source_found.values() | join('') or 'of an unknown version')
-               ~ '; this instance runs Odoo ' ~ zill_odoo_version ~ '.') }}
-    quiet: true
-  vars:
-    odoo_instance_source_found: "{{ odoo_instance_source_probed.stdout | from_json }}"
+    - name: Check the source repository is Odoo {{ zill_odoo_version }}
+      ansible.builtin.assert:
+        that:
+          - odoo_instance_source_probed.rc == 0
+          - odoo_instance_source_probed.stdout | trim == zill_odoo_version
+        fail_msg: >-
+          {{ 'Repository ' ~ odoo_instance_source_repositories[0].url ~ ': '
+             ~ (odoo_instance_source_probed.stderr | trim if odoo_instance_source_probed.rc != 0
+                else 'it is the source of Odoo ' ~ (odoo_instance_source_probed.stdout | trim or 'of an unknown version')
+                     ~ '; this instance runs Odoo ' ~ zill_odoo_version ~ '.') }}
+        quiet: true
 
-- name: Run the instance on its Odoo source repository
-  when: odoo_instance_source_probed.stdout | from_json | length == 1
-  ansible.builtin.set_fact:
-    odoo_instance_source_repo: "{{ (odoo_instance_source_probed.stdout | from_json).keys() | first }}"
-    odoo_instance_source: "{{ odoo_instance_home }}/repos/{{ (odoo_instance_source_probed.stdout | from_json).keys() | first }}"
+    - name: Run the instance on its Odoo source repository
+      ansible.builtin.set_fact:
+        odoo_instance_source: "{{ odoo_instance_home }}/repos/{{ odoo_instance_source_repositories[0].id }}"
 
 - name: Find the repositories' modules
   become: true
@@ -232,14 +236,14 @@
   changed_when: false
 
 # Addons repositories in order, then Enterprise, then Odoo's own addons: the shared
-# source's, or the Odoo source repository's, which is never among the others.
+# source's, or the Odoo source repository's.
 # A module in more than one repository loads from the first.
 - name: Note the modules and the addons path
   ansible.builtin.set_fact:
     odoo_instance_modules: "{{ (odoo_instance_found.stdout | from_json).repositories }}"
     odoo_instance_duplicates: "{{ (odoo_instance_found.stdout | from_json).duplicates }}"
     odoo_instance_addons_paths: >-
-      {{ odoo_instance_repositories_in_path | rejectattr('id', 'eq', odoo_instance_source_repo | default(''))
+      {{ odoo_instance_repositories_in_path
          | map(attribute='id') | map('extract', (odoo_instance_found.stdout | from_json).repositories)
          | map(attribute='addons_paths') | flatten
          + [odoo_instance_source ~ '/odoo/addons', odoo_instance_source ~ '/addons'] }}

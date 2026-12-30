@@ -75,6 +75,8 @@ Every frame that changes the browser's position carries an `id:`, so `EventSourc
 | `settings.applied`, `settings.failed` | engine: the version's `instance_configure` run (the actor who saved it) | instance, server |
 | `domains.queued` | api: an owner or admin added, changed or removed a domain, asked to renew its certificate, or applied the domains again (actor). The message names the change: "Domain www.acme.test added to shop", "Main domain of shop now www.acme.test", "Certificate renewal of www.acme.test queued for shop", "Domains run of shop queued"; before the instance has a database it ends ": the update that creates its database applies it" | instance, server |
 | `domains.applied`, `domains.failed` | engine: the instance's `instance_domains` run (the actor who changed the domains). "Domains of shop applied", with ", 2 certificates failed" when some failed (the run still succeeded); "Applying the domains of shop failed" | instance, server |
+| `databases.queued` | api (Nayaka fork): an owner or admin added, removed or made main one of the instance's databases (actor). "Database shop_uat of shop: adding (copy) queued", "…: removal queued", "…: making it main queued" | instance, server |
+| `databases.applied`, `databases.failed` | engine: the instance's `instance_database` run (the actor who changed the databases). "Database shop_uat added to shop", "… removed from shop" (with what was kept), "… is now the main database of shop"; "Adding database shop_uat to shop failed", … | instance, server |
 | `backup.queued` | api: a click (actor), the schedule (no actor), or a removal with a final backup (actor: "Final backup of shop queued, before its removal") | instance, server |
 | `backup.succeeded`, `backup.failed` | engine | the same |
 | `restore.queued` | api | the target instance and its server; the backup's instance as related, when it is another |
@@ -82,12 +84,13 @@ Every frame that changes the browser's position carries an `id:`, so `EventSourc
 | `server.edited` | api: an owner or admin edited its name or connection (actor). The message names the fields that changed, never their values: "Server web-1 edited: host, SSH port" | server |
 | `server.bootstrap_queued` | api | server |
 | `server.bootstrap_succeeded`, `server.bootstrap_failed` | engine | server |
+| `server.source_updated`, `server.source_failed` | engine (Nayaka fork): the server's `server_odoo_source` run (the actor who clicked Update source). "Odoo 19.0 source of kalana updated to 1a2b3c4 (Fix …), 3 instance(s) restarting", "Updating the Odoo 19.0 source of kalana failed" | server |
 | `server.unreachable`, `server.recovered` | alerts (engine → `AlertsService`) | server |
 | `alert.raised`, `alert.resolved` | alerts: disk or memory above 90 %, or back under | server |
 | `member.joined` | api: an invite accepted (the actor is the new member) | none |
 | `member.removed` | api: removed, or left (the actor is who removed them) | none |
 
-**Toast kinds** (`TOAST_KINDS` in `apps/api/src/modules/activity/kinds.ts`): `update.succeeded`, `update.failed`, `instance.created`, `instance.restarted`, `instance.restart_failed`, `instance.stopped`, `instance.stop_failed`, `instance.started`, `instance.start_failed`, `settings.applied`, `settings.failed`, `domains.applied`, `domains.failed`, `backup.succeeded`, `backup.failed`, `restore.succeeded`, `restore.failed`, `alert.raised`, `server.unreachable`. Queued kinds, `update.skipped`, and the echoes of a click (`instance.production_changed`, `repository.attached`, `repository.detached`, `server.edited`), update the page and toast nothing.
+**Toast kinds** (`TOAST_KINDS` in `apps/api/src/modules/activity/kinds.ts`): `update.succeeded`, `update.failed`, `instance.created`, `instance.restarted`, `instance.restart_failed`, `instance.stopped`, `instance.stop_failed`, `instance.started`, `instance.start_failed`, `settings.applied`, `settings.failed`, `domains.applied`, `domains.failed`, `databases.applied`, `databases.failed`, `server.source_updated`, `server.source_failed`, `backup.succeeded`, `backup.failed`, `restore.succeeded`, `restore.failed`, `alert.raised`, `server.unreachable`. Queued kinds, `update.skipped`, and the echoes of a click (`instance.production_changed`, `repository.attached`, `repository.detached`, `server.edited`), update the page and toast nothing.
 
 ### Changed
 
@@ -97,6 +100,7 @@ A `changed` frame says "refetch what shows this". It carries no id and is never 
 |---|---|---|
 | `instance` | the instance's id | its status changes (engine), its main domain or Production changes, or its removal, a restart, a Stop or a Start is queued (api), or a settings, restart, Stop, Start or domains run ended (engine: `managedConf` may have changed, and the URL turns `https` once the main domain has its certificate) |
 | `domains` | the instance's id | its domains change, a domains run is queued or ends, an update or settings run recorded certificates, or Check DNS or the daily probe stored something: refetch `…/instances/:id/domains` |
+| `databases` | the instance's id | (Nayaka fork) its databases or its database prefix change, or a databases run is queued or ends: refetch `…/instances/:id/databases` |
 | `update` | the update's id, with `instanceId` | its current step changes, at most every 3 s (engine) |
 | `repository` | the repository's id, with `instanceId` | it is attached, changed, reordered or detached (api), or an update deployed it (engine) |
 | `settings` | the settings version's id, with `instanceId` | a version of `odoo.conf` or `requirements.txt` is saved (api), or its run applied it or failed (engine): refetch the instance's settings files |
@@ -150,4 +154,4 @@ Every filter stays inside the team.
 
 ## Filtering the activity list
 
-`GET /teams/:teamId/activity` also takes `?kind=`: one kind (`update.failed`) or a group, the part before the dot (`update`, `instance`, `repository`, `settings`, `domains`, `backup`, `restore`, `server`, `alert`, `member`). It combines with `instanceId`, `q` and the paging parameters, and applies before `X-Total-Count`.
+`GET /teams/:teamId/activity` also takes `?kind=`: one kind (`update.failed`) or a group, the part before the dot (`update`, `instance`, `repository`, `settings`, `domains`, `databases`, `backup`, `restore`, `server`, `alert`, `member`). It combines with `instanceId`, `q` and the paging parameters, and applies before `X-Total-Count`.

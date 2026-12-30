@@ -14,7 +14,7 @@
 - name: Read the instance's databases
   ansible.builtin.import_tasks: databases.yml
 
-# Before anything changes. Zillsh never creates them: they come from a restore.
+# Before anything changes. A deploy never creates them: instance_database adds them.
 - name: Check the extra databases exist
   when: odoo_instance_extra_databases | length > 0
   block:
@@ -30,8 +30,8 @@
       ansible.builtin.assert:
         that: odoo_instance_missing_extra | length == 0
         fail_msg: >-
-          {{ odoo_instance_databases_file }} lists {{ odoo_instance_missing_extra | join(', ') }},
-          which this server doesn't have. Restore it first, or take it off the list.
+          zill_databases names {{ odoo_instance_missing_extra | join(', ') }}, which this server
+          doesn't have. Add it with instance_database first, or take it off the list.
         quiet: true
       vars:
         odoo_instance_missing_extra: "{{ odoo_instance_extra_databases | difference(odoo_instance_found_extra.stdout_lines) }}"
@@ -57,72 +57,7 @@
 # Before anything changes, so a copy that cannot be made leaves this instance as it was.
 - name: Check the instance to copy from
   when: zill_database == 'copy'
-  block:
-    - name: Look for instance {{ zill_copy_from }}
-      ansible.builtin.slurp:
-        src: /opt/zill/instances/{{ zill_copy_from }}/instance.env
-      register: odoo_instance_source_env
-      failed_when: false
-
-    # Its own database: the first databases.txt lists (Nayaka fork), when root's own
-    # file lists one, or zill_<id>. Only one its role owns is copied.
-    - name: Look for the list of databases of instance {{ zill_copy_from }}
-      ansible.builtin.stat:
-        path: /opt/zill/instances/{{ zill_copy_from }}/databases.txt
-        follow: false
-      register: odoo_instance_source_list
-
-    - name: Read the list of databases of instance {{ zill_copy_from }}
-      when:
-        - odoo_instance_source_list.stat.exists
-        - odoo_instance_source_list.stat.isreg and odoo_instance_source_list.stat.uid == 0
-        - not odoo_instance_source_list.stat.woth and not odoo_instance_source_list.stat.wgrp
-      ansible.builtin.slurp:
-        src: /opt/zill/instances/{{ zill_copy_from }}/databases.txt
-      register: odoo_instance_source_list_read
-
-    - name: Name the database of instance {{ zill_copy_from }}
-      ansible.builtin.set_fact:
-        odoo_instance_copy_database: >-
-          {{ ((odoo_instance_source_list_read.content | default('') | b64decode).splitlines()
-              | map('regex_replace', '#.*$', '') | map('trim') | select | list + ['zill_' ~ zill_copy_from]) | first }}
-
-    - name: Look for the database of instance {{ zill_copy_from }}
-      become: true
-      become_user: postgres
-      ansible.builtin.command:
-        argv:
-          - psql
-          - -tAc
-          - >-
-            SELECT 1 FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
-            WHERE d.datname = '{{ odoo_instance_copy_database | regex_replace("'", "''") }}' AND r.rolname = 'zill_{{ zill_copy_from }}'
-      register: odoo_instance_source_database
-      changed_when: false
-
-    - name: Check the copy can be made
-      ansible.builtin.assert:
-        that:
-          - odoo_instance_source_env.content is defined
-          - not odoo_instance_source_list.stat.exists or odoo_instance_source_list_read.content is defined
-          - odoo_instance_source_database.stdout == '1'
-        fail_msg: There is no instance {{ zill_copy_from }} on this server to copy from.
-        quiet: true
-
-    # instance.env names the version since the Odoo source repository (Nayaka fork);
-    # before, only the shared source's path did.
-    - name: Check both instances run the same Odoo version
-      ansible.builtin.assert:
-        that: odoo_instance_copy_version == zill_odoo_version
-        fail_msg: >-
-          Instance {{ zill_copy_from }} does not run Odoo {{ zill_odoo_version }}
-          ({{ odoo_instance_source_env.content | b64decode | trim }}); a copy needs the same version.
-        quiet: true
-      vars:
-        odoo_instance_copy_env: "{{ odoo_instance_source_env.content | b64decode }}"
-        odoo_instance_copy_version: >-
-          {{ odoo_instance_copy_env | regex_search('(?<=^ZILL_ODOO_VERSION=)[0-9]+[.][0-9]+', multiline=True)
-             or odoo_instance_copy_env | regex_search('(?<=/opt/zill/src/)[0-9]+[.][0-9]+(?=/odoo)') }}
+  ansible.builtin.include_tasks: copy_source.yml
 
 - name: Create the instance's group
   ansible.builtin.group:
@@ -269,110 +204,24 @@
 
 # No mode installs the repositories' modules: users install them from Odoo's Apps.
 - name: Set up the database
-  vars:
-    odoo_instance_odoo:
-      - "{{ odoo_instance_home }}/venv/bin/python"
-      - "{{ odoo_instance_source }}/odoo-bin"
-      - --config={{ odoo_instance_home }}/odoo.conf
-      - --stop-after-init
-      - --no-http
-      - --log-level=warn
-    odoo_instance_odoo_shell:
-      - "{{ odoo_instance_home }}/venv/bin/python"
-      - "{{ odoo_instance_source }}/odoo-bin"
-      - shell
-      - --config={{ odoo_instance_home }}/odoo.conf
-      - --database={{ odoo_instance_database }}
-      - --no-http
-      - --log-level=warn
-    # Odoo 19 loads demo data only when asked; earlier versions unless told not to.
-    odoo_instance_demo: >-
-      {{ (['--with-demo'] if zill_demo else []) if zill_odoo_version is version('19.0', '>=')
-         else ([] if zill_demo else ['--without-demo=all']) }}
   block:
-    # The role owns its database, and no other role may connect to it. Database names
-    # are quoted: one databases.txt lists may hold capitals (Nayaka fork).
     - name: Create the instance's database, empty
       when: zill_database in ['create', 'copy']
-      become: true
-      become_user: postgres
-      ansible.builtin.command:
-        argv:
-          - psql
-          - -v
-          - ON_ERROR_STOP=1
-          - -c
-          - DROP DATABASE IF EXISTS "{{ odoo_instance_database }}" WITH (FORCE)
-          - -c
-          - CREATE DATABASE "{{ odoo_instance_database }}" OWNER {{ odoo_instance_user }} TEMPLATE template0 ENCODING 'UTF8'
-          - -c
-          - REVOKE ALL ON DATABASE "{{ odoo_instance_database }}" FROM PUBLIC
-      changed_when: true
-
-    - name: Remove the files of the dropped database
-      when: zill_database == 'create'
-      become: true
-      become_user: "{{ odoo_instance_user }}"
-      ansible.builtin.file:
-        path: "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_database }}"
-        state: absent
+      ansible.builtin.include_tasks: new_database.yml
+      vars:
+        odoo_instance_new_database: "{{ odoo_instance_database }}"
 
     - name: Copy the database and files of instance {{ zill_copy_from | default('') }}
       when: zill_database == 'copy'
       ansible.builtin.include_tasks: copy.yml
+      vars:
+        odoo_instance_new_database: "{{ odoo_instance_database }}"
 
-    # en_US is always there; Odoo loads another language with base, as its own
-    # database manager does.
-    - name: Install base in the new database (takes a few minutes)
+    - name: Fill the new database as Odoo's database manager does
       when: zill_database == 'create'
-      become: true
-      become_user: "{{ odoo_instance_user }}"
-      ansible.builtin.command:
-        argv: >-
-          {{ odoo_instance_odoo + ['--database=' ~ odoo_instance_database, '--init=base'] + odoo_instance_demo
-             + ([] if zill_language == 'en_US' else ['--load-language=' ~ zill_language]) }}
-        chdir: "{{ odoo_instance_home }}"
-      changed_when: true
-
-    # As Odoo's database manager does: the admin user's language, and the main
-    # company's country with its currency.
-    - name: Set the new database's language and country
-      when: zill_database == 'create'
-      become: true
-      become_user: "{{ odoo_instance_user }}"
-      ansible.builtin.command:
-        argv: "{{ odoo_instance_odoo_shell }}"
-        chdir: "{{ odoo_instance_home }}"
-        stdin: |
-          import sys
-          lang, country_code = {{ zill_language | to_json }}, {{ zill_country | upper | to_json }}
-          if not env['res.lang'].search([('code', '=', lang)]):
-              sys.exit('Odoo could not load the language ' + lang)
-          env.ref('base.user_admin').write({'lang': lang})
-          if country_code:
-              country = env['res.country'].search([('code', '=', country_code)], limit=1)
-              if not country:
-                  sys.exit('Odoo knows no country with the code ' + country_code)
-              company = env.ref('base.main_company')
-              company.write({'country_id': country.id, 'currency_id': (country.currency_id or company.currency_id).id})
-          env.cr.commit()
-      changed_when: true
-
-    # The password arrives encoded, so no character of it can end the Python string.
-    - name: Set the admin user's password
-      when: zill_database == 'create'
-      become: true
-      become_user: "{{ odoo_instance_user }}"
-      ansible.builtin.command:
-        argv: "{{ odoo_instance_odoo_shell }}"
-        chdir: "{{ odoo_instance_home }}"
-        stdin: |
-          import base64
-          password = base64.b64decode({{ zill_admin_password | b64encode | to_json }}).decode()
-          env.ref('base.user_admin').write({'password': password})
-          env.cr.commit()
-      changed_when: true
-      no_log: true
+      ansible.builtin.include_tasks: init_database.yml
+      vars:
+        odoo_instance_new_database: "{{ odoo_instance_database }}"
 
     # Module names are plain identifiers (the playbook checks them), so they may go into SQL.
     # With extra databases, a module counts when any of them has it installed.

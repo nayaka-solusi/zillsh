@@ -33,7 +33,11 @@ export const INSTANCE_STATUSES = [
 ] as const;
 export type InstanceStatus = (typeof INSTANCE_STATUSES)[number];
 
-export const REPOSITORY_KINDS = ['addons', 'enterprise'] as const;
+/**
+ * `source` (Nayaka fork): a checkout of Odoo itself, such as a fork of
+ * odoo/odoo, that runs the instance in place of its server's shared source.
+ */
+export const REPOSITORY_KINDS = ['addons', 'enterprise', 'source'] as const;
 export type RepositoryKind = (typeof REPOSITORY_KINDS)[number];
 
 export const UPDATE_TRIGGERS = [
@@ -150,6 +154,26 @@ export class Instance {
   @Column({ name: 'domains_run_id', type: 'uuid', nullable: true })
   domainsRunId: string | null;
 
+  /**
+   * The latest instance_database run (Nayaka fork): a database added, removed
+   * or made main. It counts as something running on the instance, and its
+   * outcome shows in the Databases panel. No foreign key, as above.
+   */
+  @Column({ name: 'databases_run_id', type: 'uuid', nullable: true })
+  databasesRunId: string | null;
+
+  /**
+   * The prefix of the databases added from the Databases panel (Nayaka fork):
+   * a new one is `<prefix>_<name>`. Null: `zill_<id>`.
+   */
+  @Column({
+    name: 'database_prefix',
+    type: 'varchar',
+    length: 24,
+    nullable: true,
+  })
+  databasePrefix: string | null;
+
   /** The backup storage it picked (T-093). Null: it follows the team's default. */
   @Column({ name: 'backup_storage_id', type: 'uuid', nullable: true })
   backupStorageId: string | null;
@@ -173,6 +197,11 @@ export class Instance {
 @Index('UQ_repositories_one_enterprise', ['instanceId'], {
   unique: true,
   where: "kind = 'enterprise'",
+})
+// At most one Odoo source repository per instance (Nayaka fork).
+@Index('UQ_repositories_one_source', ['instanceId'], {
+  unique: true,
+  where: "kind = 'source'",
 })
 export class Repository {
   /** 8 lowercase letters and digits, unique across Zillsh. */
@@ -520,4 +549,97 @@ export class InstanceSize {
   /** When it was read: a second reading the same day replaces the first. */
   @Column({ name: 'read_at', type: 'timestamptz' })
   readAt: Date;
+}
+
+/** What the Databases panel does to one of an instance's databases (Nayaka fork). */
+export const DATABASE_OPERATIONS = [
+  'create',
+  'copy',
+  'upload',
+  'remove',
+  'main',
+] as const;
+export type DatabaseOperation = (typeof DATABASE_OPERATIONS)[number];
+
+/**
+ * `creating` while it is added (the row goes if that fails), `ready` once Odoo
+ * serves it, `removing` while it is removed (the row goes when that succeeds,
+ * and it is `ready` again if that fails). The outcome of the latest change is
+ * its run's: the instance's databasesRunId.
+ */
+export const DATABASE_STATUSES = ['creating', 'ready', 'removing'] as const;
+export type DatabaseStatus = (typeof DATABASE_STATUSES)[number];
+
+/** Upload formats: Odoo's own backup, or a pg_dump custom-format archive. */
+export const UPLOAD_FORMATS = ['odoo_zip', 'pg_dump'] as const;
+export type UploadFormat = (typeof UPLOAD_FORMATS)[number];
+
+/** What an operation needs besides the database, none of it secret. */
+export interface DatabaseOptions {
+  language?: string;
+  country?: string;
+  demo?: boolean;
+  copyFromInstanceId?: string;
+  copyFromDatabase?: string;
+  neutralize?: boolean;
+  format?: UploadFormat;
+  /** The upload's files on the control plane, deleted when its run ends. */
+  uploadDump?: string;
+  uploadFilestore?: string;
+  keep?: boolean;
+}
+
+/**
+ * One of an instance's databases (Nayaka fork, server-layout.md, Databases).
+ * The main one is the instance's own: backups store it as database.dump, and
+ * it comes first in `zill_databases`. Every instance has exactly one.
+ */
+@Entity('instance_databases')
+@Unique('UQ_instance_databases_name', ['instanceId', 'name'])
+@Index('UQ_instance_databases_main', ['instanceId'], {
+  unique: true,
+  where: 'main',
+})
+export class InstanceDatabase {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ name: 'instance_id', type: 'varchar', length: 8 })
+  instanceId: string;
+
+  @ManyToOne(() => Instance, { onDelete: 'CASCADE', nullable: false })
+  @JoinColumn({ name: 'instance_id' })
+  instance: Relation<Instance>;
+
+  /** Its full name on the server. */
+  @Column({ type: 'varchar', length: 40 })
+  name: string;
+
+  @Column({ default: false })
+  main: boolean;
+
+  @Column({ type: 'varchar', length: 16, default: 'ready' })
+  status: DatabaseStatus;
+
+  /** The latest operation; null for one Zillsh made with the instance. */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  operation: DatabaseOperation | null;
+
+  @Column({ type: 'jsonb', default: () => "'{}'" })
+  options: DatabaseOptions;
+
+  /**
+   * For a create: the `admin` password, encrypted, until its run ends. Never
+   * selected unless asked for, never in a job payload, a log or a response.
+   */
+  @Column({
+    name: 'admin_password',
+    type: 'text',
+    nullable: true,
+    select: false,
+  })
+  adminPassword: string | null;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
 }

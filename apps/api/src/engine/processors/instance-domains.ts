@@ -4,6 +4,7 @@ import type { Queue } from 'bullmq';
 import { DataSource } from 'typeorm';
 import { ActivityService } from '../../modules/activity/activity.service.js';
 import { CertificateProbe } from '../../modules/instances/certificate-probe.js';
+import { databasesVars } from '../../modules/instances/databases-store.js';
 import { domainsVars } from '../../modules/instances/domain-rules.js';
 import {
   domainsOf,
@@ -86,11 +87,13 @@ export class InstanceDomains implements OnModuleInit {
 
     // The domains as they are now: changes wait for this run to end (409).
     const domains = await domainsOf(db, instance.id);
+    const databases = await databasesVars(db, instance.id);
     const outcome = await this.runs.execute(
       runId,
       server,
       'instance_domains',
       () => ({
+        ...databases,
         zill_instance_id: instance.id,
         zill_http_port: instance.httpPort,
         zill_gevent_port: instance.geventPort,

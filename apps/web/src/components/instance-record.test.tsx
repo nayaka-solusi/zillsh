@@ -67,6 +67,7 @@ const all = [
   "Metrics",
   "Backups",
   "Domains",
+  "Databases",
   "Database",
   "Settings",
 ];
@@ -92,6 +93,7 @@ test("each tab is its own URL under the instance", () => {
     `${base}/metrics`,
     `${base}/backups`,
     `${base}/domains`,
+    `${base}/databases`,
     `${base}/database`,
     `${base}/settings`,
   ]);

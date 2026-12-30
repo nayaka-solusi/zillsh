@@ -1,0 +1,106 @@
+# Removes database odoo_instance_drop_database of the instance and its files, once Odoo
+# no longer serves it (instance_database's remove, Nayaka fork). With
+# zill_keep_database, both are kept out of every instance's way, as instance_remove
+# keeps an instance's: the database renamed <name>_removed_<yyyymmdd>, or with -2, -3
+# when that name is taken, owned by postgres and closed to every other role; the files
+# moved to /opt/zill/removed/<id>-<name>-<yyyymmdd>/filestore, owned by root. The
+# tables inside stay the role's until instance_remove hands them to postgres: REASSIGN
+# OWNED here would hand over the instance's other databases too. Every step also
+# succeeds when there is nothing to remove.
+
+- name: Note the removal's date
+  ansible.builtin.set_fact:
+    odoo_instance_removed_on: "{{ now(utc=true, fmt='%Y%m%d') }}"
+
+- name: Keep the database
+  when: zill_keep_database | bool and odoo_instance_database_owner.stdout | length > 0
+  become: true
+  become_user: postgres
+  block:
+    - name: Rename the database
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -v
+          - ON_ERROR_STOP=1
+          - -c
+          - >-
+            SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity
+            WHERE datname = '{{ odoo_instance_drop_database }}' AND pid <> pg_backend_pid()
+          - -c
+          - >-
+            DO $$ DECLARE kept text := '{{ odoo_instance_drop_database }}_removed_{{ odoo_instance_removed_on }}'; n int := 1;
+            BEGIN
+            WHILE EXISTS (SELECT FROM pg_database WHERE datname = kept) LOOP
+            n := n + 1; kept := '{{ odoo_instance_drop_database }}_removed_{{ odoo_instance_removed_on }}-' || n;
+            END LOOP;
+            EXECUTE format('ALTER DATABASE %I RENAME TO %I', '{{ odoo_instance_drop_database }}', kept);
+            EXECUTE format('ALTER DATABASE %I OWNER TO postgres', kept);
+            EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', kept);
+            RAISE NOTICE 'kept as %', kept;
+            END $$
+      register: odoo_instance_kept_one
+      changed_when: true
+
+- name: Drop the database
+  when: not zill_keep_database | bool
+  become: true
+  become_user: postgres
+  ansible.builtin.command:
+    argv: [psql, -v, ON_ERROR_STOP=1, -c, "DROP DATABASE IF EXISTS \"{{ odoo_instance_drop_database }}\" WITH (FORCE)"]
+  changed_when: true
+
+- name: Keep the database's files
+  when: zill_keep_database | bool and odoo_instance_database_files.stat.exists
+  block:
+    - name: Create the folder of what removals keep
+      ansible.builtin.file:
+        path: /opt/zill/removed
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    # Only the instance's own folder moves: a link leading elsewhere stops the removal.
+    - name: Move the files out of the instance's home
+      ansible.builtin.command:
+        argv:
+          - sh
+          - -euc
+          - |
+            src=$1 base=$2
+            if [ "$(realpath -e -- "$src")" != "$src" ] || [ ! -d "$src" ]; then
+              echo "$src is not a folder of the instance's own home: a link leads elsewhere, so Zillsh does not move it." >&2
+              exit 1
+            fi
+            dir=$base
+            n=1
+            until mkdir -m 0700 -- "$dir" 2>/dev/null; do
+              n=$((n + 1))
+              dir=$base-$n
+              if [ "$n" -gt 999 ]; then
+                echo "Found no free folder for $base." >&2
+                exit 1
+              fi
+            done
+            mv -T -- "$src" "$dir/filestore"
+            chown -R -h root:root -- "$dir/filestore"
+            chmod 0700 -- "$dir/filestore"
+            echo "$dir/filestore"
+          - sh
+          - "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_drop_database }}"
+          - /opt/zill/removed/{{ zill_instance_id }}-{{ odoo_instance_drop_database }}-{{ odoo_instance_removed_on }}
+      register: odoo_instance_kept_one_files
+      changed_when: true
+
+- name: Delete the database's files
+  when: not zill_keep_database | bool
+  ansible.builtin.file:
+    path: "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_drop_database }}"
+    state: absent
+
+- name: Note what the removal kept
+  ansible.builtin.set_fact:
+    odoo_instance_dropped:
+      database_kept: "{{ odoo_instance_kept_one.stderr | default('') | regex_search('(?<=kept as )\\S+') or '' }}"
+      filestore_kept: "{{ odoo_instance_kept_one_files.stdout | default('') }}"

@@ -27,6 +27,9 @@ export const ACTIVITY_KINDS = [
   'domains.queued',
   'domains.applied',
   'domains.failed',
+  'databases.queued',
+  'databases.applied',
+  'databases.failed',
   'backup.queued',
   'backup.succeeded',
   'backup.failed',
@@ -37,6 +40,8 @@ export const ACTIVITY_KINDS = [
   'server.bootstrap_queued',
   'server.bootstrap_succeeded',
   'server.bootstrap_failed',
+  'server.source_updated',
+  'server.source_failed',
   'server.unreachable',
   'server.recovered',
   'alert.raised',
@@ -66,6 +71,10 @@ export const TOAST_KINDS: ActivityKind[] = [
   'settings.failed',
   'domains.applied',
   'domains.failed',
+  'databases.applied',
+  'databases.failed',
+  'server.source_updated',
+  'server.source_failed',
   'backup.succeeded',
   'backup.failed',
   'restore.succeeded',
@@ -81,6 +90,7 @@ export const CHANGE_KINDS = [
   'repository',
   'settings',
   'domains',
+  'databases',
   'server',
   'backup',
   'backup_storage',
@@ -91,7 +101,7 @@ export type ChangeKind = (typeof CHANGE_KINDS)[number];
 
 export interface Change {
   kind: ChangeKind;
-  /** For `domains`: the instance whose domains changed. */
+  /** For `domains` and `databases`: the instance whose domains or databases changed. */
   id: string;
   /** For `update`, `repository` and `settings`: the instance it belongs to. */
   instanceId?: string;

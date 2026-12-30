@@ -58,6 +58,7 @@ export function instanceTabs(base: string, production: boolean, role: Role): Rec
     { label: "Metrics", href: `${base}/metrics` },
     { label: "Backups", href: `${base}/backups` },
     { label: "Domains", href: `${base}/domains` },
+    { label: "Databases", href: `${base}/databases` },
     { label: "Database", href: `${base}/database` },
     { label: "Settings", href: `${base}/settings` },
   ].filter((tab) => tab !== false);

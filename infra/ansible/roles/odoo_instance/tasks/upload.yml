@@ -1,0 +1,258 @@
+# Restores an uploaded backup into the empty database odoo_instance_new_database
+# (instance_database's upload, Nayaka fork). The engine has the files: zill_upload_dump,
+# an Odoo backup .zip (zill_upload_format odoo_zip: dump.sql, filestore/, manifest.json,
+# as Odoo's database manager makes it) or a pg_dump custom-format archive (pg_dump),
+# and for pg_dump optionally zill_upload_filestore, a .tar.gz of its filestore. They are
+# copied into a private folder of the instance's home, restored as the instance's
+# role and user, and deleted however the restore ends. Extensions the backup needs are
+# created first, as postgres: the instance's role may not create them.
+
+- name: Note where the upload goes
+  ansible.builtin.set_fact:
+    odoo_instance_upload_dir: "{{ odoo_instance_home }}/data/.upload"
+
+- name: Restore the upload
+  block:
+    - name: Make a private folder for the upload
+      ansible.builtin.file:
+        path: "{{ odoo_instance_upload_dir }}"
+        state: "{{ item }}"
+        owner: "{{ odoo_instance_user }}"
+        group: "{{ odoo_instance_user }}"
+        mode: "0700"
+      loop: [absent, directory]
+
+    - name: Copy the uploaded backup to the server (takes a while for a large one)
+      ansible.builtin.copy:
+        src: "{{ zill_upload_dump }}"
+        dest: "{{ odoo_instance_upload_dir }}/backup"
+        owner: "{{ odoo_instance_user }}"
+        group: "{{ odoo_instance_user }}"
+        mode: "0600"
+
+    - name: Copy the uploaded filestore to the server
+      when: zill_upload_filestore | default('') | length > 0
+      ansible.builtin.copy:
+        src: "{{ zill_upload_filestore }}"
+        dest: "{{ odoo_instance_upload_dir }}/filestore.tar.gz"
+        owner: "{{ odoo_instance_user }}"
+        group: "{{ odoo_instance_user }}"
+        mode: "0600"
+
+    - name: Restore an Odoo backup
+      when: zill_upload_format == 'odoo_zip'
+      block:
+        # Python's zipfile keeps every member inside the folder it extracts to.
+        - name: Unpack the Odoo backup
+          become: true
+          become_user: "{{ odoo_instance_user }}"
+          ansible.builtin.command:
+            argv: [python3, -m, zipfile, -e, backup, unpacked]
+            chdir: "{{ odoo_instance_upload_dir }}"
+          changed_when: true
+
+        - name: Read the Odoo backup's manifest
+          ansible.builtin.slurp:
+            src: "{{ odoo_instance_upload_dir }}/unpacked/manifest.json"
+          register: odoo_instance_upload_manifest
+          failed_when: false
+
+        - name: Check the Odoo backup is of Odoo {{ zill_odoo_version }}
+          ansible.builtin.assert:
+            that:
+              - odoo_instance_upload_manifest.content is defined
+              - odoo_instance_upload_version is match(zill_odoo_version | regex_escape ~ '(\\D|$)')
+            fail_msg: >-
+              {{ ('The upload is not an Odoo backup: it has no manifest.json.') if odoo_instance_upload_manifest.content is not defined
+                 else ('The backup is of Odoo ' ~ odoo_instance_upload_version ~ '; this instance runs Odoo ' ~ zill_odoo_version ~ '.') }}
+            quiet: true
+          vars:
+            odoo_instance_upload_version: >-
+              {{ (odoo_instance_upload_manifest.content | b64decode | from_json).version | default('') | string
+                 if odoo_instance_upload_manifest.content is defined else '' }}
+
+        - name: Read the extensions the Odoo backup creates
+          ansible.builtin.command:
+            argv: [grep, -oE, '^CREATE EXTENSION (IF NOT EXISTS )?"?[A-Za-z0-9_]+', unpacked/dump.sql]
+            chdir: "{{ odoo_instance_upload_dir }}"
+          register: odoo_instance_upload_extensions
+          changed_when: false
+          failed_when: odoo_instance_upload_extensions.rc > 1
+
+        - name: Create the extensions the database needs
+          ansible.builtin.include_tasks: upload_extensions.yml
+          vars:
+            odoo_instance_upload_extension_names: >-
+              {{ odoo_instance_upload_extensions.stdout_lines | map('regex_replace', '^.* "?', '') | unique | list }}
+
+        # As the instance's role. The lines a role that owns nothing else may not run
+        # are left out: the extensions (created above), and the settings of a newer
+        # pg_dump an older server doesn't know.
+        - name: Restore the Odoo backup's database (takes a while for a large one)
+          become: true
+          become_user: "{{ odoo_instance_user }}"
+          ansible.builtin.shell:
+            cmd: >-
+              set -o pipefail;
+              grep -vE '^(CREATE EXTENSION|COMMENT ON EXTENSION|SET transaction_timeout|\\(un)?restrict )' unpacked/dump.sql
+              | psql -X -q -v ON_ERROR_STOP=1 --dbname={{ odoo_instance_new_database | quote }}
+            chdir: "{{ odoo_instance_upload_dir }}"
+            executable: /bin/bash
+          changed_when: true
+
+        - name: Look for the Odoo backup's filestore
+          ansible.builtin.stat:
+            path: "{{ odoo_instance_upload_dir }}/unpacked/filestore"
+          register: odoo_instance_upload_zip_files
+
+        - name: Note the Odoo backup's filestore
+          ansible.builtin.set_fact:
+            odoo_instance_upload_files: "{{ odoo_instance_upload_zip_files.stat.path if odoo_instance_upload_zip_files.stat.exists else '' }}"
+
+    - name: Restore a pg_dump archive
+      when: zill_upload_format == 'pg_dump'
+      block:
+        - name: Read the archive's contents
+          ansible.builtin.command:
+            argv: [pg_restore, --list, backup]
+            chdir: "{{ odoo_instance_upload_dir }}"
+          register: odoo_instance_upload_toc
+          changed_when: false
+          failed_when: false
+
+        - name: Check the upload is a pg_dump archive
+          ansible.builtin.assert:
+            that: odoo_instance_upload_toc.rc == 0
+            fail_msg: "The upload is not a pg_dump custom-format archive: {{ odoo_instance_upload_toc.stderr | trim }}"
+            quiet: true
+
+        - name: Create the extensions the database needs
+          ansible.builtin.include_tasks: upload_extensions.yml
+          vars:
+            odoo_instance_upload_extension_names: >-
+              {{ odoo_instance_upload_toc.stdout_lines | select('search', ' EXTENSION - ') | map('split') | map('last')
+                 | reject('eq', 'plpgsql') | unique | list }}
+
+        # Everything but the extensions and their comments, which need their owner.
+        - name: Leave the extensions out of the restore
+          ansible.builtin.copy:
+            content: "{{ odoo_instance_upload_toc.stdout_lines | reject('search', ' EXTENSION ') | join('\n') }}\n"
+            dest: "{{ odoo_instance_upload_dir }}/restore.list"
+            owner: "{{ odoo_instance_user }}"
+            group: "{{ odoo_instance_user }}"
+            mode: "0600"
+
+        - name: Restore the archive (takes a while for a large one)
+          become: true
+          become_user: "{{ odoo_instance_user }}"
+          ansible.builtin.command:
+            argv:
+              - pg_restore
+              - --no-owner
+              - --no-privileges
+              - --exit-on-error
+              - --use-list=restore.list
+              - --dbname={{ odoo_instance_new_database }}
+              - backup
+            chdir: "{{ odoo_instance_upload_dir }}"
+          changed_when: true
+
+        - name: Unpack the uploaded filestore
+          when: zill_upload_filestore | default('') | length > 0
+          become: true
+          become_user: "{{ odoo_instance_user }}"
+          ansible.builtin.command:
+            argv: [sh, -ec, "mkdir files && tar --extract --gzip --no-same-owner --directory=files --file=filestore.tar.gz"]
+            chdir: "{{ odoo_instance_upload_dir }}"
+          changed_when: true
+
+        # A filestore's own folder holds the two-hex-digit folders: a tar may hold it
+        # inside folders of its own, such as filestore/<database>/.
+        - name: Find the uploaded filestore's own folder
+          when: zill_upload_filestore | default('') | length > 0
+          become: true
+          become_user: "{{ odoo_instance_user }}"
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -c
+              - |
+                import os, re, sys
+                path = sys.argv[1]
+                def own(p):
+                    return any(re.fullmatch('[0-9a-f]{2}', n) and os.path.isdir(os.path.join(p, n)) for n in os.listdir(p))
+                while not own(path):
+                    entries = os.listdir(path)
+                    if len(entries) != 1 or not os.path.isdir(os.path.join(path, entries[0])):
+                        break
+                    path = os.path.join(path, entries[0])
+                print(path)
+              - files
+            chdir: "{{ odoo_instance_upload_dir }}"
+          register: odoo_instance_upload_tar_files
+          changed_when: false
+
+        - name: Note the uploaded filestore
+          ansible.builtin.set_fact:
+            odoo_instance_upload_files: >-
+              {{ (odoo_instance_upload_dir ~ '/' ~ odoo_instance_upload_tar_files.stdout)
+                 if zill_upload_filestore | default('') | length > 0 else '' }}
+
+    - name: Read the restored database's Odoo version
+      become: true
+      become_user: "{{ odoo_instance_user }}"
+      ansible.builtin.command:
+        argv: [psql, "--dbname={{ odoo_instance_new_database }}", -tAc, "SELECT latest_version FROM ir_module_module WHERE name = 'base'"]
+      register: odoo_instance_upload_base
+      changed_when: false
+      failed_when: false
+
+    - name: Check the restored database is of Odoo {{ zill_odoo_version }}
+      ansible.builtin.assert:
+        that: odoo_instance_upload_base.stdout.startswith(zill_odoo_version ~ '.')
+        fail_msg: >-
+          {{ ('The backup holds a database of Odoo ' ~ odoo_instance_upload_base.stdout.split('.')[:2] | join('.')
+              ~ '; this instance runs Odoo ' ~ zill_odoo_version ~ '.') if odoo_instance_upload_base.rc == 0
+             else 'The backup holds no Odoo database: ' ~ odoo_instance_upload_base.stderr | trim }}
+        quiet: true
+
+    - name: Create the instance's filestore folder
+      when: odoo_instance_upload_files | length > 0
+      ansible.builtin.file:
+        path: "{{ odoo_instance_home }}/data/filestore"
+        state: directory
+        owner: "{{ odoo_instance_user }}"
+        group: "{{ odoo_instance_user }}"
+        mode: "0750"
+
+    - name: Put the filestore in place
+      when: odoo_instance_upload_files | length > 0
+      ansible.builtin.command:
+        argv:
+          - mv
+          - -T
+          - --
+          - "{{ odoo_instance_upload_files }}"
+          - "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
+      changed_when: true
+
+    - name: Give the filestore to the instance's user
+      when: odoo_instance_upload_files | length > 0
+      ansible.builtin.file:
+        path: "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
+        owner: "{{ odoo_instance_user }}"
+        group: "{{ odoo_instance_user }}"
+        recurse: true
+
+    # A copy (neutralized, with its own secret and UUID), or the database moved here as
+    # it was.
+    - name: Make the upload a copy
+      when: zill_neutralize | bool
+      ansible.builtin.import_tasks: copy_identity.yml
+      vars:
+        odoo_instance_copy_neutralized: true
+  always:
+    - name: Delete the upload from the server
+      ansible.builtin.file:
+        path: "{{ odoo_instance_upload_dir }}"
+        state: absent

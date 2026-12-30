@@ -57,6 +57,12 @@ Present in every run.
 |---|---|
 | `zill_result_file` | Absolute path on the control side where the playbook writes its result |
 
+### Databases (Nayaka fork)
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `zill_databases` | `["jt_erp_pre_golive", "jt_erp_USER_TRAINING"]` | Optional, passed by the engine to every instance playbook (`instance_deploy`, `instance_configure`, `instance_domains`, `instance_backup`, `instance_restore`, `instance_remove`, `instance_database`): the instance's databases by full name, its own first, the others extra databases Odoo serves beside it. Without it, or empty: `zill_<id>` alone, as upstream. The rules for names and what each playbook does with them are in [server-layout.md, Databases](server-layout.md#databases-nayaka-fork). A list Zillsh can't use, or a listed database another role owns, fails the run before anything changes |
+
 ### Mirrors
 
 Optional, and unset in production: the engine passes each in every run only when it has its setting. Without them, the playbooks fetch from GitHub. Development sets both, pointing at the mirror service of `compose.dev.yml`; an operator may point them at mirrors of their own.
@@ -112,6 +118,7 @@ Variables. Every one is required unless the table says otherwise; variables of t
 | `zill_tls_email` | `ops@acme.test` | Required for `letsencrypt`; may be `""` otherwise |
 | `zill_database` | `create`, `keep` or `copy` | What happens to the database; see below |
 | `zill_copy_from` | `p7r2c4zt` | With `copy`: the instance to copy, on the same server and the same Odoo version. Not needed otherwise |
+| `zill_copy_from_database` | `jt_erp_pre_golive` | Optional, with `copy` (Nayaka fork): the database of `zill_copy_from` to copy, its own; without it, `zill_<copy_from>`. Owned by the source's role, or the deploy fails before anything changes |
 | `zill_language` | `en_US` | With `create`: an Odoo language code (`fr_FR`, `es_419`, `sr@latin`). Not needed otherwise |
 | `zill_country` | `BE` or `""` | With `create`: an ISO 3166 alpha-2 code, either case, or `""` to leave the company's country empty. Not needed otherwise |
 | `zill_demo` | `false` | With `create`: `true` loads Odoo's demo data. Not needed otherwise |
@@ -132,7 +139,7 @@ Variables. Every one is required unless the table says otherwise; variables of t
 | `branch` | `main` | The branch to fetch. For the Enterprise repository the api passes the Odoo version; the playbook does not check that |
 | `commit` | `""` or a SHA | Empty: the branch's head. Otherwise 7 to 40 lowercase hex digits, a commit of that branch the fetch brings |
 | `deploy_key` | private key or `""` | The OpenSSH private key text. Secret: `no_log`. Not stored or used for an HTTPS URL, nor when empty |
-| `kind` | `addons` or `enterprise` | At most one `enterprise` |
+| `kind` | `addons`, `enterprise` or `source` | At most one `enterprise` and one `source`. `source` (Nayaka fork): a checkout of Odoo itself, its branch the Odoo version, fetched shallow (`--depth=1`; a pinned commit the fetch lacks is fetched on its own). It runs the instance in place of the shared source; it must have `odoo-bin` and `odoo/release.py` naming `zill_odoo_version`, or the deploy fails before Odoo restarts. Its `odoo/addons` and `addons` close the addons path; its modules are not reported |
 
 The order of the list is the order of the Addons repositories in the addons path; the Enterprise repository comes after them wherever it is in the list.
 
@@ -292,6 +299,51 @@ Result:
 | Field | Example |
 |---|---|
 | `status` | `"running"` |
+
+### `instance_database` (Nayaka fork)
+
+Adds, removes or makes main one of a deployed instance's databases, then applies its settings with the new list and restarts it, as `instance_configure` does.
+
+Variables: `instance_configure`'s, with the instance's current values, and:
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `zill_databases` | `["zill_k3x9m2pa", "zill_k3x9m2pa_uat"]` | Required: the list **after** the action. A database to add is listed after the first; one to remove is left out; one to make main is first |
+| `zill_database_action` | `create`, `copy`, `upload`, `remove` or `main` | |
+| `zill_database_name` | `zill_k3x9m2pa_uat` | The database the action is about |
+| `zill_language`, `zill_country`, `zill_demo`, `zill_admin_password` | | With `create`, as for `instance_deploy`'s `create` |
+| `zill_copy_from`, `zill_copy_from_database` | `k3x9m2pa`, `zill_k3x9m2pa` | With `copy`: the instance (this one or another on the server, with the same Odoo version) and its database to copy |
+| `zill_neutralize` | `true` | With `copy` and `upload`: run Odoo's `neutralize` and give the database its own secret and UUID. A copy always gets its own secret and UUID |
+| `zill_upload_format` | `odoo_zip` or `pg_dump` | With `upload`: an Odoo backup `.zip` (`dump.sql`, `filestore/`, `manifest.json`), or a `pg_dump` custom-format archive |
+| `zill_upload_dump`, `zill_upload_filestore` | `/tmp/zill-uploads/…/dump` | With `upload`: absolute paths **on the control side** of the uploaded file, and for `pg_dump` optionally of a `.tar.gz` of its filestore (`""` for none). The playbook copies them to the server |
+| `zill_keep_database` | `true` | With `remove`: keep the database as `<name>_removed_<yyyymmdd>` (or `-2`, …), owned by postgres, and its files in `/opt/zill/removed/<id>-<name>-<yyyymmdd>/filestore`. `false` drops both |
+
+What it does:
+
+1. Checks the variables, the instance's deployment (as `instance_configure`) and the list, and that `zill_database_name` sits in it as the action needs. To add, the server must have no database and no filestore of that name: Zillsh never replaces one.
+2. **`create`** makes the database as `instance_deploy`'s `create` does. **`copy`** checks the source as `instance_deploy`'s `copy` does, then copies the database and its files, neutralized when `zill_neutralize`. **`upload`** copies the files into `data/.upload/` of the instance's home, creates the extensions the backup needs as postgres, restores it as the instance's role (an Odoo backup's `dump.sql` with `psql`, leaving out the lines about extensions; a `pg_dump` archive with `pg_restore --no-owner --no-privileges`), checks its `base` is of `zill_odoo_version` (and an Odoo backup's manifest), puts its filestore in place (a tar's own folder found inside it), neutralizes it when `zill_neutralize`, and deletes the upload from the server however it ends. If any of this fails, what the run made of the database and its files is dropped.
+3. Applies the settings and restarts Odoo as `instance_configure` does, so `odoo.conf` and the site follow `zill_databases`.
+4. **`remove`**, once Odoo no longer serves it: drops the database and its files, or keeps them (`zill_keep_database`). A database another role owns fails the run. The tables of a kept one stay the role's until `instance_remove`, which hands them to postgres.
+
+Result:
+
+| Field | Example |
+|---|---|
+| `database` | `"zill_k3x9m2pa_uat"`: `zill_database_name` |
+| `database_kept`, `filestore_kept` | `"zill_k3x9m2pa_uat_removed_20261231"`, `"/opt/zill/removed/k3x9m2pa-zill_k3x9m2pa_uat-20261231/filestore"`: what a `remove` kept, `""` otherwise |
+| `odoo_conf_managed`, `domains` | As for `instance_configure` |
+
+### `server_odoo_source` (Nayaka fork)
+
+Brings a server's shared Odoo source of one version, `/opt/zill/src/<version>/odoo`, to its branch's head (a shallow fetch, then a hard reset), or downloads it as a deploy would when the server has none. Instances of that version without a `source` repository run the new code from their next restart; when the commit changed, it restarts those `zill_restart_instances` names.
+
+| Variable | Meaning |
+|---|---|
+| `zill_odoo_version` | One of the supported versions |
+| `zill_odoo_repo` | Optional, as in [Mirrors](#mirrors) |
+| `zill_restart_instances` | Optional list of instance ids (`^[a-z0-9]{8}$`) to restart: the engine names the running instances of that version on the shared source. Default none |
+
+Result: `previous_commit` (`""` when it was downloaded), `commit`, `committed_at` (ISO 8601), `message` (the commit's first line) and `restarted` (the ids it restarted).
 
 ### The instance's settings
 

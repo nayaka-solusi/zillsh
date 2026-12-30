@@ -1,7 +1,8 @@
 // The api's environment, validated once at startup.
 // The engine reads its own variables in src/engine/engine.config.ts.
 import { isIP } from 'node:net';
-import { isAbsolute } from 'node:path';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 import { HOST as HOST_NAME } from '../engine/ssh/rules.js';
 
 export interface ApiConfig {
@@ -41,6 +42,14 @@ export interface ApiConfig {
   repoUrl?: string;
   /** False when ZILL_UPDATE_CHECK is off: no daily check for a newer release. */
   updateCheck: boolean;
+  /**
+   * Nayaka fork: where uploaded database backups wait for their run
+   * (ZILL_UPLOAD_DIR), which deletes them. Default zill-uploads in the
+   * system's temporary folder.
+   */
+  uploadDir: string;
+  /** Nayaka fork: the largest upload, in bytes (ZILL_UPLOAD_MAX_MB, default 20480). */
+  uploadMaxBytes: number;
 }
 
 export const INSTALL_MODES = ['docker', 'native', 'development'] as const;
@@ -126,5 +135,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     updateDir,
     repoUrl,
     updateCheck: updateCheck === 'on',
+    uploadDir,
+    uploadMaxBytes: uploadMaxMb * 1024 * 1024,
   };
 }

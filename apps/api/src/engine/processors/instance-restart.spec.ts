@@ -93,6 +93,14 @@ describe('InstanceConfigure.restart', () => {
           },
         ]),
       ),
+      // The instance's databases (Nayaka fork), main first.
+      find: vi.fn(() =>
+        Promise.resolve([
+          { name: 'zill_shop0001', status: 'ready' },
+          { name: 'zill_shop0001_uat', status: 'ready' },
+          { name: 'zill_shop0001_new', status: 'creating' },
+        ]),
+      ),
       query: (managerQuery = vi.fn(() => Promise.resolve([]))),
     };
     query = vi.fn(() => Promise.resolve([]));
@@ -129,6 +137,8 @@ describe('InstanceConfigure.restart', () => {
     await job.restart({ instanceId: 'shop0001', runId: 'run-1' });
 
     expect(vars).toEqual({
+      // Only ready databases, as they are listed.
+      zill_databases: ['zill_shop0001', 'zill_shop0001_uat'],
       zill_instance_id: 'shop0001',
       zill_odoo_version: '17.0',
       zill_http_port: 8100,

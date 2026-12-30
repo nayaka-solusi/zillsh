@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadConfig } from './config.js';
 
 describe('loadConfig', () => {
@@ -21,6 +23,8 @@ describe('loadConfig', () => {
       activityRecheckMs: 60_000,
       mode: 'development',
       updateCheck: true,
+      uploadDir: join(tmpdir(), 'zill-uploads'),
+      uploadMaxBytes: 20_480 * 1024 * 1024,
     });
     expect(loadConfig({ ...base, NODE_ENV: 'production' }).production).toBe(
       true,

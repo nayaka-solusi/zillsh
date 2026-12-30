@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { AdminPasswordDialog } from "@/components/admin-password-dialog";
+import { SourceDeployKeyDialog } from "@/components/source-deploy-key-dialog";
 import { FormFooter } from "@/components/kit/form-footer";
 import { FormSection } from "@/components/kit/form-section";
 import { FormPage } from "@/components/kit/form-page";
@@ -24,7 +25,8 @@ type Created = components["schemas"]["CreatedInstanceDto"];
 type OdooVersion = NewInstance["odooVersion"];
 
 const odooVersions: OdooVersion[] = ["19.0", "18.0", "17.0", "16.0"];
-const fields = ["name", "serverId", "odooVersion", "domain", "production", "language", "country", "demo"] as const;
+const fields = ["name", "serverId", "odooVersion", "domain", "production", "language", "country", "demo", "source", "databasePrefix"] as const;
+type SourceKind = "official" | "repository";
 type FieldName = (typeof fields)[number];
 type Errors = { byField: Partial<Record<FieldName, string[]>>; form: string[] };
 
@@ -82,9 +84,12 @@ function NewInstanceFields({
   const [domain, setDomain] = useState("");
   const [production, setProduction] = useState(false);
   const [demo, setDemo] = useState(false);
+  const [sourceKind, setSourceKind] = useState<SourceKind>("official");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [databasePrefix, setDatabasePrefix] = useState("");
   const [errors, setErrors] = useState<Errors>({ byField: {}, form: [] });
   const [created, setCreated] = useState<Created>();
-  const dirty = !created && (fieldsDirty || production || demo);
+  const dirty = !created && (fieldsDirty || production || demo || sourceKind !== "official" || sourceUrl !== "" || databasePrefix !== "");
   const hostName = hostNameOf(name, domain, baseDomain);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -99,6 +104,8 @@ function NewInstanceFields({
       language: String(form.get("language")),
       country: String(form.get("country")),
       demo,
+      source: sourceKind === "repository" ? { url: sourceUrl.trim() } : undefined,
+      databasePrefix: databasePrefix.trim() || undefined,
     };
     setErrors({ byField: {}, form: [] });
     startTransition(async () => {
@@ -148,6 +155,9 @@ function NewInstanceFields({
     setDomain("");
     setProduction(false);
     setDemo(false);
+    setSourceKind("official");
+    setSourceUrl("");
+    setDatabasePrefix("");
     reset();
     router.push(`/teams/${teamId}/instances/${created.instance.id}`);
   }
@@ -341,6 +351,63 @@ function NewInstanceFields({
             </FieldContent>
           </Field>
         </FormSection>
+        <FormSection
+          title="Odoo source and databases"
+          description="Official Odoo runs as is. A repository is a checkout of Odoo itself; its branch is the Odoo version. Databases are named with the prefix."
+        >
+          <Field data-invalid={invalid("source")}>
+            <FieldLabel htmlFor={`${id}-source`}>Odoo source</FieldLabel>
+            <NativeSelect
+              id={`${id}-source`}
+              value={sourceKind}
+              onChange={(event) => setSourceKind(event.target.value as SourceKind)}
+            >
+              <NativeSelectOption value="official">Official Odoo</NativeSelectOption>
+              <NativeSelectOption value="repository">A repository</NativeSelectOption>
+            </NativeSelect>
+            {fieldError("source")}
+          </Field>
+          {sourceKind === "repository" && (
+            <Field data-invalid={invalid("source")}>
+              <FieldLabel htmlFor={`${id}-source-url`}>Repository URL</FieldLabel>
+              <Input
+                id={`${id}-source-url`}
+                name="sourceUrl"
+                required
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="git@github.com:nayaka-solusi/odoo-ce.git"
+                value={sourceUrl}
+                onChange={(event) => setSourceUrl(event.target.value)}
+                aria-invalid={invalid("source")}
+                aria-describedby={`${id}-source-url-hint`}
+              />
+              <FieldDescription id={`${id}-source-url-hint`}>
+                SSH, read with a deploy key Zillsh shows next, or HTTPS (public). Its branch is the Odoo version.
+              </FieldDescription>
+            </Field>
+          )}
+          <Field data-invalid={invalid("databasePrefix")}>
+            <FieldLabel htmlFor={`${id}-prefix`}>Database prefix</FieldLabel>
+            <Input
+              id={`${id}-prefix`}
+              name="databasePrefix"
+              maxLength={24}
+              pattern="[A-Za-z_][A-Za-z0-9_]{0,23}"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="shop"
+              value={databasePrefix}
+              onChange={(event) => setDatabasePrefix(event.target.value)}
+              aria-invalid={invalid("databasePrefix")}
+              aria-describedby={describedBy("databasePrefix", `${id}-prefix-hint`)}
+            />
+            <FieldDescription id={`${id}-prefix-hint`}>
+              Optional. Its databases are named prefix_name. Left empty, the prefix is zill_ and the instance&apos;s id.
+            </FieldDescription>
+            {fieldError("databasePrefix")}
+          </Field>
+        </FormSection>
         <FormFooter
           dirty={dirty}
           saving={pending}
@@ -352,6 +419,11 @@ function NewInstanceFields({
       <AdminPasswordDialog
         instanceName={created?.instance.name ?? ""}
         password={created?.adminPassword ?? null}
+        onContinue={continueToInstance}
+      />
+      <SourceDeployKeyDialog
+        instanceName={created?.instance.name ?? ""}
+        deployKey={created?.sourceRepository && !created.update ? created.sourceRepository.deployKey : null}
         onContinue={continueToInstance}
       />
     </>

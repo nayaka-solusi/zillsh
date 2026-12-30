@@ -1,0 +1,100 @@
+# Brings the server's shared Odoo source of one version, /opt/zill/src/<version>/odoo,
+# to its branch's head, or downloads it when the server has none (Nayaka fork). Every
+# instance of that version without an Odoo source repository of its own runs the new
+# code from its next restart: this restarts those in zill_restart_instances, when the
+# commit changed. Contract:
+# docs/architecture/playbook-contract.md, section server_odoo_source.
+- name: Update the shared Odoo source
+  hosts: target
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../roles/odoo_deps/defaults/main.yml # the supported Odoo versions
+    - ../roles/odoo_source/defaults/main.yml # where the source is and comes from
+
+  pre_tasks:
+    - name: Check the engine passed a result file
+      ansible.builtin.assert:
+        that: zill_result_file | default('') | length > 0
+        fail_msg: zill_result_file is required; the engine passes it in vars.json
+        quiet: true
+
+    - name: Check the variables
+      ansible.builtin.assert:
+        that: server_odoo_source_problems | length == 0
+        fail_msg: "{{ server_odoo_source_problems | join('; ') }}"
+        quiet: true
+      vars:
+        server_odoo_source_checks:
+          zill_odoo_version must be a supported Odoo version: >-
+            {{ zill_odoo_version | default('') in odoo_deps_python_versions }}
+          zill_odoo_repo, when given, must be an https, http or git URL without a user name, query or fragment: >-
+            {{ zill_odoo_repo | default('') is match('^((https?|git)://[^\s/?#@]+(/[^\s?#@]*)?)?\Z') }}
+          zill_restart_instances, when given, must be a list of instance ids: >-
+            {{ zill_restart_instances | default([]) is sequence and zill_restart_instances | default([]) is not string
+               and zill_restart_instances | default([]) | reject('match', '^[a-z0-9]{8}\Z') | list | length == 0 }}
+        server_odoo_source_problems: "{{ server_odoo_source_checks | dict2items | rejectattr('value') | map(attribute='key') }}"
+
+  tasks:
+    - name: Read the shared source's commit
+      ansible.builtin.command:
+        argv: [git, -C, "{{ odoo_source_dir }}", rev-parse, --quiet, --verify, "HEAD^{commit}"]
+      register: server_odoo_source_before
+      changed_when: false
+      failed_when: false
+
+    # A server without the source gets it as a deploy would.
+    - name: Download the shared source
+      when: server_odoo_source_before.rc != 0
+      ansible.builtin.import_role:
+        name: odoo_source
+
+    # Shallow, as the first download: only the branch's head.
+    - name: Bring the shared source to its branch's head (takes a minute)
+      when: server_odoo_source_before.rc == 0
+      ansible.builtin.command:
+        argv:
+          - sh
+          - -ec
+          - |
+            git -C "$1" fetch --quiet --no-tags --depth=1 "$2" "+refs/heads/$3:refs/remotes/origin/$3"
+            git -C "$1" reset --quiet --hard "refs/remotes/origin/$3"
+          - sh
+          - "{{ odoo_source_dir }}"
+          - "{{ odoo_source_repo }}"
+          - "{{ zill_odoo_version }}"
+      environment:
+        GIT_TERMINAL_PROMPT: "0"
+      changed_when: true
+
+    - name: Read the shared source's new commit
+      ansible.builtin.command:
+        argv: [git, -C, "{{ odoo_source_dir }}", log, -1, "--format=%H%n%cI%n%s"]
+      register: server_odoo_source_after
+      changed_when: server_odoo_source_after.stdout_lines[0] != server_odoo_source_before.stdout | trim
+
+    # Only those the engine names: running, of this version, on the shared source.
+    - name: Restart the instances that run the shared source
+      when: server_odoo_source_after.stdout_lines[0] != server_odoo_source_before.stdout | trim
+      ansible.builtin.systemd_service:
+        name: "zill-odoo@{{ item }}.service"
+        state: restarted
+      loop: "{{ zill_restart_instances | default([]) }}"
+      register: server_odoo_source_restarted
+
+  post_tasks:
+    - name: Write the result for the engine
+      ansible.builtin.copy:
+        dest: "{{ zill_result_file }}"
+        mode: "0600"
+        content: "{{ server_odoo_source_result | to_nice_json }}\n"
+      vars:
+        server_odoo_source_result:
+          previous_commit: "{{ server_odoo_source_before.stdout | trim }}"
+          commit: "{{ server_odoo_source_after.stdout_lines[0] }}"
+          committed_at: "{{ server_odoo_source_after.stdout_lines[1] | default('') }}"
+          message: "{{ server_odoo_source_after.stdout_lines[2] | default('') }}"
+          restarted: "{{ server_odoo_source_restarted.results | default([]) | rejectattr('skipped', 'defined') | map(attribute='item') | list }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false # reports to the engine; changes nothing on the server

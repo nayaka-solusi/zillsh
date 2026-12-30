@@ -1,5 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -18,19 +19,26 @@ import {
 import { ENGINE_QUEUE } from '../../engine/engine.module.js';
 import {
   SERVER_BOOTSTRAP,
+  SERVER_ODOO_SOURCE,
   type ServerBootstrapJob,
+  type ServerOdooSourceJob,
 } from '../../engine/jobs.js';
+import { SshExec } from '../../engine/ssh/ssh-exec.js';
+import { serverTarget } from '../../engine/ssh/server-target.js';
 import {
   fingerprint,
   HostKeyScanError,
   SshTools,
 } from '../../engine/ssh/ssh-tools.js';
 import { ActivityService } from '../activity/activity.service.js';
+import { ODOO_VERSIONS, type OdooVersion } from '../instances/entities.js';
 import { SecretBox } from '../secrets/secret-box.js';
 import type {
   EditServerDto,
   FactsDto,
   NewServerDto,
+  OdooSourceDto,
+  OdooSourcesDto,
   RunDto,
   RunSummaryDto,
   ScannedHostKeyDto,
@@ -86,6 +94,7 @@ export class ServersService {
     private readonly secrets: SecretBox,
     private readonly ssh: SshTools,
     private readonly activity: ActivityService,
+    private readonly exec: SshExec,
   ) {}
 
   /** By name; `q` searches the name and the host. The status filter applies before counting. */
@@ -341,6 +350,145 @@ export class ServersService {
         throw error;
       }
     });
+  }
+
+  /**
+   * The server's shared Odoo sources (Nayaka fork), read over SSH, and how
+   * many of its instances run each. Unreachable, the commits are null.
+   */
+  async odooSources(teamId: string, serverId: string): Promise<OdooSourcesDto> {
+    const server = await this.find(teamId, serverId);
+    if (!server.hostKey)
+      throw new ConflictException('This server has no trusted host key yet');
+    const counts = (await this.dataSource.query(
+      `SELECT i.odoo_version AS version, count(*)::int AS instances
+       FROM instances i
+       WHERE i.server_id = $1 AND i.status <> 'removing'
+         AND NOT EXISTS (SELECT 1 FROM repositories r WHERE r.instance_id = i.id AND r.kind = 'source')
+       GROUP BY i.odoo_version`,
+      [serverId],
+    )) as { version: string; instances: number }[];
+    const runs = (await this.dataSource.query(
+      `SELECT DISTINCT ON (result->>'odoo_version') result->>'odoo_version' AS version, id
+       FROM runs
+       WHERE server_id = $1 AND playbook = 'server_odoo_source'
+       ORDER BY result->>'odoo_version', created_at DESC`,
+      [serverId],
+    )) as { version: string; id: string }[];
+    // One fixed command: each folder's version, then its HEAD's commit, date
+    // and subject, tab-separated.
+    const listing = await this.exec
+      .run(serverTarget(server, this.secrets), [
+        'sudo',
+        '-n',
+        'sh',
+        '-c',
+        `for d in /opt/zill/src/*/odoo; do [ -d "$d/.git" ] || continue; v=\${d#/opt/zill/src/}; printf '%s\t' "\${v%/odoo}"; git -c safe.directory='*' -C "$d" log -1 --format='%H%x09%cI%x09%s' 2>/dev/null || echo; done`,
+      ])
+      .catch(() => null);
+    const reachable = listing?.exitCode === 0;
+    const sources = new Map<string, OdooSourceDto>();
+    const source = (version: string) => {
+      let found = sources.get(version);
+      if (!found) {
+        found = {
+          version,
+          commit: null,
+          committedAt: null,
+          message: null,
+          instances: 0,
+          runId: null,
+        };
+        sources.set(version, found);
+      }
+      return found;
+    };
+    if (reachable)
+      for (const line of listing.stdout.split('\n')) {
+        const [version, commit, committedAt, ...message] = line.split('\t');
+        if (!ODOO_VERSIONS.includes(version as OdooVersion)) continue;
+        Object.assign(source(version), {
+          commit: commit || null,
+          committedAt: committedAt || null,
+          message: message.join('\t') || null,
+        });
+      }
+    for (const { version, instances } of counts)
+      source(version).instances = instances;
+    for (const { version, id } of runs)
+      if (sources.has(version)) source(version).runId = id;
+    return {
+      reachable,
+      sources: [...sources.values()].sort(
+        (a, b) => parseFloat(a.version) - parseFloat(b.version),
+      ),
+    };
+  }
+
+  /** Queues a server_odoo_source run (Nayaka fork). */
+  async updateOdooSource(
+    teamId: string,
+    serverId: string,
+    version: string,
+    restart: boolean,
+    userId: string,
+  ): Promise<RunDto> {
+    if (!ODOO_VERSIONS.includes(version as OdooVersion))
+      throw new BadRequestException(
+        `version must be one of ${ODOO_VERSIONS.join(', ')}`,
+      );
+    const run = await this.dataSource.transaction(async (manager) => {
+      const server = await manager.findOne(Server, {
+        where: { id: serverId, teamId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!server) throw new NotFoundException('Server not found');
+      if (server.status !== 'ready')
+        throw new ConflictException('Bootstrap this server first');
+      const [busy] = (await manager.query(
+        `SELECT 1 FROM runs
+         WHERE server_id = $1 AND playbook = 'server_odoo_source'
+           AND status = ANY($2) AND result->>'odoo_version' = $3`,
+        [serverId, ACTIVE_RUN, version],
+      )) as unknown[];
+      if (busy)
+        throw new ConflictException(
+          `The Odoo ${version} source of ${server.name} is being updated already`,
+        );
+      return manager.save(
+        manager.create(Run, {
+          serverId,
+          playbook: 'server_odoo_source',
+          status: 'queued',
+          result: { odoo_version: version },
+          createdBy: userId,
+        }),
+      );
+    });
+    const job: ServerOdooSourceJob = {
+      serverId,
+      version,
+      runId: run.id,
+      restart,
+    };
+    try {
+      await this.queue.add(SERVER_ODOO_SOURCE, job, {
+        jobId: run.id,
+        attempts: 1,
+        removeOnComplete: 1000,
+        removeOnFail: 5000,
+      });
+    } catch {
+      await this.runs.update(run.id, {
+        status: 'failed',
+        log: 'Could not queue the job. Is Redis running?',
+      });
+      throw new ServiceUnavailableException(
+        'Could not queue the update. Try again.',
+      );
+    }
+    await this.activity.changed(teamId, { kind: 'server', id: serverId });
+    return { ...toRunSummary(run), log: run.log, logLength: run.log.length };
   }
 
   private async find(teamId: string, serverId: string): Promise<Server> {

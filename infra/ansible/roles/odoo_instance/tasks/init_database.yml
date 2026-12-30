@@ -1,0 +1,51 @@
+# Fills the empty database odoo_instance_new_database as Odoo's database manager does:
+# base installed with zill_language loaded and zill_demo's demo data, the admin user's
+# language, the main company's country (zill_country) with its currency, and the admin
+# user's password (zill_admin_password). Run as the instance user.
+
+# en_US is always there; Odoo loads another language with base.
+- name: Install base in the new database (takes a few minutes), {{ odoo_instance_new_database }}
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ odoo_instance_odoo + ['--database=' ~ odoo_instance_new_database, '--init=base'] + odoo_instance_demo
+         + ([] if zill_language == 'en_US' else ['--load-language=' ~ zill_language]) }}
+    chdir: "{{ odoo_instance_home }}"
+  changed_when: true
+
+- name: Set the language and country of database {{ odoo_instance_new_database }}
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.command:
+    argv: "{{ odoo_instance_odoo_shell + ['--database=' ~ odoo_instance_new_database] }}"
+    chdir: "{{ odoo_instance_home }}"
+    stdin: |
+      import sys
+      lang, country_code = {{ zill_language | to_json }}, {{ zill_country | upper | to_json }}
+      if not env['res.lang'].search([('code', '=', lang)]):
+          sys.exit('Odoo could not load the language ' + lang)
+      env.ref('base.user_admin').write({'lang': lang})
+      if country_code:
+          country = env['res.country'].search([('code', '=', country_code)], limit=1)
+          if not country:
+              sys.exit('Odoo knows no country with the code ' + country_code)
+          company = env.ref('base.main_company')
+          company.write({'country_id': country.id, 'currency_id': (country.currency_id or company.currency_id).id})
+      env.cr.commit()
+  changed_when: true
+
+# The password arrives encoded, so no character of it can end the Python string.
+- name: Set the admin user's password in database {{ odoo_instance_new_database }}
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.command:
+    argv: "{{ odoo_instance_odoo_shell + ['--database=' ~ odoo_instance_new_database] }}"
+    chdir: "{{ odoo_instance_home }}"
+    stdin: |
+      import base64
+      password = base64.b64decode({{ zill_admin_password | b64encode | to_json }}).decode()
+      env.ref('base.user_admin').write({'password': password})
+      env.cr.commit()
+  changed_when: true
+  no_log: true

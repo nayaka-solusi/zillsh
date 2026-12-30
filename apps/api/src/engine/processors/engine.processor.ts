@@ -10,6 +10,7 @@ import {
   CERTIFICATES_PROBE,
   INSTANCE_BACKUP,
   INSTANCE_CONFIGURE,
+  INSTANCE_DATABASE,
   INSTANCE_DOMAINS,
   INSTANCE_REMOVE,
   INSTANCE_RESTART,
@@ -19,6 +20,7 @@ import {
   INSTANCE_UPDATE,
   type InstanceBackupJob,
   type InstanceConfigureJob,
+  type InstanceDatabaseJob,
   type InstanceDomainsJob,
   type InstanceRemoveJob,
   type InstanceRestartJob,
@@ -30,7 +32,9 @@ import {
   NOTIFICATION_DELIVER,
   type NotificationDeliverJob,
   SERVER_BOOTSTRAP,
+  SERVER_ODOO_SOURCE,
   type ServerBootstrapJob,
+  type ServerOdooSourceJob,
   SIZES_COLLECT,
 } from '../jobs.js';
 import { ActivityService } from '../../modules/activity/activity.service.js';
@@ -44,6 +48,7 @@ import {
 } from './backup-jobs.js';
 import { BackupFolder } from './backup-folder.js';
 import { InstanceConfigure } from './instance-configure.js';
+import { InstanceDatabaseRun, ServerOdooSource } from './instance-database.js';
 import { InstanceDomains } from './instance-domains.js';
 import { InstanceRemove, InstanceUpdate } from './instance-jobs.js';
 import { InstanceStopStart } from './instance-stop-start.js';
@@ -76,6 +81,8 @@ export class EngineProcessor extends WorkerHost {
     private readonly stopStart: InstanceStopStart,
     private readonly sizes: SizesCollector,
     private readonly backupFolder: BackupFolder,
+    private readonly instanceDatabase: InstanceDatabaseRun,
+    private readonly odooSource: ServerOdooSource,
   ) {
     super();
   }
@@ -124,6 +131,10 @@ export class EngineProcessor extends WorkerHost {
         return this.stopStart.stop(job.data as InstanceStopStartJob);
       case INSTANCE_START:
         return this.stopStart.start(job.data as InstanceStopStartJob);
+      case INSTANCE_DATABASE:
+        return this.instanceDatabase.run(job.data as InstanceDatabaseJob);
+      case SERVER_ODOO_SOURCE:
+        return this.odooSource.run(job.data as ServerOdooSourceJob);
       case INSTANCE_DOMAINS:
         return this.instanceDomains.run(job.data as InstanceDomainsJob);
       case CERTIFICATES_PROBE:

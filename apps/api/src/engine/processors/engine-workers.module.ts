@@ -10,6 +10,7 @@ import { SecretsModule } from '../../modules/secrets/secrets.module.js';
 import {
   Domain,
   Instance,
+  InstanceDatabase,
   Repository,
   SettingsVersion,
   Update,
@@ -26,6 +27,7 @@ import {
 } from './backup-jobs.js';
 import { BackupFolder } from './backup-folder.js';
 import { InstanceConfigure } from './instance-configure.js';
+import { InstanceDatabaseRun, ServerOdooSource } from './instance-database.js';
 import { InstanceDomains } from './instance-domains.js';
 import { InstanceRemove, InstanceUpdate } from './instance-jobs.js';
 import { InstanceStopStart } from './instance-stop-start.js';
@@ -47,6 +49,7 @@ import { StaleRuns } from './stale-runs.js';
       Update,
       SettingsVersion,
       Domain,
+      InstanceDatabase,
       Backup,
       BackupStorage,
     ]),
@@ -65,6 +68,8 @@ import { StaleRuns } from './stale-runs.js';
     InstanceConfigure,
     InstanceStopStart,
     InstanceDomains,
+    InstanceDatabaseRun,
+    ServerOdooSource,
     // The api's daily expiry probe, which InstanceDomains runs.
     CertificateProbe,
     DnsResolver,

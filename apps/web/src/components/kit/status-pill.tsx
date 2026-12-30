@@ -283,6 +283,12 @@ export const statusWords = {
     failed: "Failed",
     removing: "Removing",
   } satisfies Record<Schemas["StorageDto"]["status"], string>,
+  /** A database on an instance: creating while its run makes it, removing while its run drops it. */
+  database: {
+    creating: "Creating",
+    ready: "Ready",
+    removing: "Removing",
+  } satisfies Record<Schemas["InstanceDatabaseDto"]["status"], string>,
 };
 
 /** Every word with a tone of its own: the API's statuses and what needs attention. */

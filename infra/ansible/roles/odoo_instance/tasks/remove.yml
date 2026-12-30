@@ -138,6 +138,40 @@
   loop: "{{ odoo_instance_found_extra.stdout_lines | default([]) }}"
   changed_when: true
 
+# Databases instance_database removed and kept earlier (Nayaka fork) are postgres's,
+# but their tables are still the role's: handed to postgres here, or the role could
+# never be dropped.
+- name: Hand over what the role still owns in databases kept earlier
+  when: odoo_instance_has_role
+  become: true
+  become_user: postgres
+  block:
+    - name: Look for databases where the role still owns something
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -tAc
+          - >-
+            SELECT DISTINCT d.datname FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid
+            WHERE s.refobjid = (SELECT oid FROM pg_roles WHERE rolname = '{{ odoo_instance_user }}')
+            AND d.datname NOT IN ('{{ ([odoo_instance_database] + odoo_instance_extra_databases) | join("', '") }}')
+      register: odoo_instance_kept_earlier
+      changed_when: false
+
+    - name: Hand those databases' contents to postgres
+      ansible.builtin.command:
+        argv:
+          - psql
+          - --dbname={{ item }}
+          - -v
+          - ON_ERROR_STOP=1
+          - -c
+          - REASSIGN OWNED BY {{ odoo_instance_user }} TO postgres
+          - -c
+          - DROP OWNED BY {{ odoo_instance_user }}
+      loop: "{{ odoo_instance_kept_earlier.stdout_lines }}"
+      changed_when: true
+
 # Renamed <its name>_removed_<yyyymmdd>, or with -2, -3 when that name is taken, and
 # owned by postgres: no instance's role can connect to it, nor take its name.
 - name: Keep the instance's database

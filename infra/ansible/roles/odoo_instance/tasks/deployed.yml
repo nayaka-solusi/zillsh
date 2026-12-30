@@ -1,32 +1,33 @@
-# Checks the instance was deployed, and notes where its Odoo serves websockets, for
-# the playbooks that write its site without a deploy: instance_domains (domains_run.yml),
-# instance_stop (stop_run.yml) and instance_start (start_run.yml).
+# Checks the instance was deployed on this server with Odoo zill_odoo_version, and notes
+# its Odoo source from instance.env: the shared source, or the Odoo source repository
+# the last deploy found. instance_configure and instance_database start here.
 
 - name: Look for instance {{ zill_instance_id }}
-  ansible.builtin.stat:
-    path: "{{ odoo_instance_home }}/instance.env"
+  ansible.builtin.slurp:
+    src: "{{ odoo_instance_home }}/instance.env"
   register: odoo_instance_env
+  failed_when: false
 
 - name: Check the instance was deployed
   ansible.builtin.assert:
-    that: odoo_instance_env.stat.exists
+    that: odoo_instance_env.content is defined
     fail_msg: Instance {{ zill_instance_id }} was never deployed on this server; deploy it first.
     quiet: true
 
-# The site sends websockets where Odoo serves them, by the workers line of the odoo.conf
-# Odoo runs with. Read as the instance user, so a link in its place reaches nothing the
-# instance cannot read anyway.
-- name: Read the instance's Odoo configuration
-  become: true
-  become_user: "{{ odoo_instance_user }}"
-  ansible.builtin.slurp:
-    src: "{{ odoo_instance_home }}/odoo.conf"
-  register: odoo_instance_last_conf
-  failed_when: false
-  no_log: true
+# The version from instance.env's ZILL_ODOO_VERSION, or for one written before the Odoo
+# source repository (Nayaka fork), from the shared source's path.
+- name: Check the instance runs Odoo {{ zill_odoo_version }}
+  ansible.builtin.assert:
+    that: odoo_instance_env_version == zill_odoo_version
+    fail_msg: Instance {{ zill_instance_id }} does not run Odoo {{ zill_odoo_version }}.
+    quiet: true
+  vars:
+    odoo_instance_env_text: "{{ odoo_instance_env.content | b64decode }}"
+    odoo_instance_env_version: >-
+      {{ odoo_instance_env_text | regex_search('(?<=^ZILL_ODOO_VERSION=)[0-9]+[.][0-9]+', multiline=True)
+         or odoo_instance_env_text | regex_search('(?<=/opt/zill/src/)[0-9]+[.][0-9]+(?=/odoo)') }}
 
-- name: Note where Odoo serves websockets
+# The shared source, or the Odoo source repository the last deploy found.
+- name: Note the instance's Odoo source
   ansible.builtin.set_fact:
-    odoo_instance_prefork: >-
-      {{ (odoo_instance_last_conf.content | default('') | b64decode | regex_findall('(?m)^workers = (\S+)$')
-          | first | default('0') | int) > 0 }}
+    odoo_instance_source: "{{ odoo_instance_env.content | b64decode | regex_search('(?<=^ZILL_ODOO_SOURCE=)\\S+', multiline=True) }}"

@@ -94,7 +94,7 @@
              + [{'id': item.id,
                  'commit': odoo_instance_targets[item.id].commit,
                  'commit_message': odoo_instance_targets[item.id].message,
-                 'modules': odoo_instance_modules[item.id].modules,
+                 'modules': (odoo_instance_modules[item.id] | default({})).modules | default([]),
                  'requirements': odoo_instance_repo_requirements[item.id]}] }}
       loop: "{{ odoo_instance_repositories }}"
       loop_control:

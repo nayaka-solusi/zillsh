@@ -11,6 +11,7 @@ import {
 } from '../../modules/backups/entities.js';
 import { BackupStores } from '../../modules/backups/stores.js';
 import { AlertsService } from '../../modules/monitoring/alerts.service.js';
+import { databasesVars } from '../../modules/instances/databases-store.js';
 import { Instance } from '../../modules/instances/entities.js';
 import { instanceLink } from '../../modules/instances/views.js';
 import { Server } from '../../modules/servers/entities.js';
@@ -77,6 +78,7 @@ export class InstanceBackup {
       server,
       'instance_backup',
       async () => ({
+        ...(await databasesVars(this.dataSource.manager, instance.id)),
         zill_instance_id: instance.id,
         zill_backup_key: backup.key,
         ...(await this.stores.playbookVars(storage)),
@@ -274,6 +276,7 @@ export class InstanceRestore {
       server,
       'instance_restore',
       async () => ({
+        ...(await databasesVars(this.dataSource.manager, instance.id)),
         zill_instance_id: instance.id,
         zill_backup_key: backup.key,
         ...(await this.stores.playbookVars(backup.storage)),

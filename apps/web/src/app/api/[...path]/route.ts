@@ -32,16 +32,18 @@ async function forward(request: Request) {
 
   let upstream: Response;
   try {
+    // The body streams through as it arrives: a multi-gigabyte upload is never held in memory.
     upstream = await fetch(target, {
       method: request.method,
-      // fetch sets Host and Content-Length itself, for the API and the body it sends.
-      headers: copyHeaders(request.headers, ["host", "content-length"]),
-      body: hasBody ? await request.arrayBuffer() : undefined,
+      // fetch sets Host itself. Content-Length is kept, so the API sees the upload's size.
+      headers: copyHeaders(request.headers, ["host"]),
+      body: hasBody ? request.body : undefined,
+      duplex: "half",
       redirect: "manual",
       // When the browser goes away, so does the API's answer: closing an EventSource
       // closes the API's event stream (docs/api/web-shell.md) instead of leaving it open.
       signal: request.signal,
-    });
+    } as RequestInit);
   } catch {
     return Response.json(
       { statusCode: 502, message: "The API cannot be reached", error: "Bad Gateway" },

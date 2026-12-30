@@ -14,12 +14,20 @@ export type RepositoryState = Pick<
   'id' | 'kind' | 'position' | 'deployedCommit' | 'target'
 >;
 
-/** The attached repositories in addons path order: Addons by position, then the Enterprise one. */
+/**
+ * The attached repositories in addons path order: the Odoo source one first
+ * (Nayaka fork; its addons close the path), Addons by position, then the
+ * Enterprise one.
+ */
 export function inOrder<T extends Pick<Repository, 'kind' | 'position'>>(
   repositories: T[],
 ): T[] {
   const rank = (r: T) =>
-    r.kind === 'enterprise' ? Number.MAX_SAFE_INTEGER : (r.position ?? 0);
+    r.kind === 'enterprise'
+      ? Number.MAX_SAFE_INTEGER
+      : r.kind === 'source'
+        ? -1
+        : (r.position ?? 0);
   return [...repositories].sort((a, b) => rank(a) - rank(b));
 }
 

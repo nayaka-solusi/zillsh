@@ -5,11 +5,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
+import { loadConfig } from '../../config/config.js';
+import { SshTools } from '../../engine/ssh/ssh-tools.js';
 import { contains, type Page, paging } from '../../common/pagination.js';
 import { ActivityService } from '../activity/activity.service.js';
 import { Backup, BackupStorage } from '../backups/entities.js';
 import { newBackupKey, notReady, storageOf } from '../backups/stores.js';
+import { SecretBox } from '../secrets/secret-box.js';
 import { Run, Server } from '../servers/entities.js';
 import { Team } from '../teams/entities.js';
 import type { Role } from '../teams/roles.js';
@@ -26,7 +30,9 @@ import type {
   UpdateDto,
   UpdateInstanceDto,
 } from './dto.js';
-import { Domain, Instance } from './entities.js';
+import { mainDatabase, prefixProblem } from './databases-store.js';
+import { Domain, Instance, InstanceDatabase, Repository } from './entities.js';
+import { isHttpsUrl } from './git.js';
 import { allowed } from './permissions.js';
 import { removalChoices, removalJob, removalRefusal } from './removal.js';
 import { defaultHostname, domainProblem, newId } from './rules.js';
@@ -42,6 +48,7 @@ import {
   instanceLink,
   PYTHON_VERSIONS,
   toInstanceDto,
+  toRepositoryDto,
 } from './views.js';
 
 const FIRST_PORT = 8100;
@@ -55,10 +62,14 @@ const isUniqueViolation = (error: unknown) =>
 
 @Injectable()
 export class InstancesService {
+  private readonly publicUrl = loadConfig().publicUrl;
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly updates: UpdatesService,
     private readonly activity: ActivityService,
+    private readonly ssh: SshTools,
+    private readonly secrets: SecretBox,
   ) {}
 
   /** By name; `q` searches the name and host name. Filters apply before counting. */
@@ -101,7 +112,7 @@ export class InstancesService {
       country: instance.country,
       demo: instance.demo,
       pythonVersion: PYTHON_VERSIONS[instance.odooVersion],
-      database: `zill_${instance.id}`,
+      database: await mainDatabase(this.dataSource.manager, instance.id),
       backupStorageId: instance.backupStorageId,
       managedConf: instance.managedConf,
       ...(await this.updates.latest(instance)),
@@ -109,8 +120,11 @@ export class InstancesService {
   }
 
   /**
-   * Stores the instance (creating) with its ports, and queues the update that
-   * creates its database. The admin password is shown in the answer only.
+   * Stores the instance (creating) with its ports and its own database, and
+   * queues the update that creates that database. The admin password is shown
+   * in the answer only. With a source repository read over SSH (Nayaka fork),
+   * nothing is queued: its deploy key must be added first, then Update now
+   * creates the database.
    */
   async create(
     teamId: string,
@@ -118,9 +132,16 @@ export class InstancesService {
     userId: string,
   ): Promise<CreatedInstanceDto> {
     const domain = this.domainOf(input.domain);
-    let inserted: Inserted;
+    // ssh-keygen before the transaction: it holds locks otherwise.
+    const sourceKey = input.source ? await this.ssh.generateKeyPair() : null;
+    const webhookSecret = randomBytes(32).toString('hex');
+    let made: {
+      instance: Instance;
+      update: Inserted | null;
+      source: Repository | null;
+    };
     try {
-      inserted = await this.dataSource.transaction(async (manager) => {
+      made = await this.dataSource.transaction(async (manager) => {
         const server = await manager.findOneBy(Server, {
           id: input.serverId,
           teamId,
@@ -142,6 +163,9 @@ export class InstancesService {
         const ports = await this.freePorts(manager, server.id);
         let id = newId();
         while (await manager.existsBy(Instance, { id })) id = newId();
+        const prefix = input.databasePrefix ?? null;
+        const badPrefix = prefix && prefixProblem(prefix, id);
+        if (badPrefix) throw new BadRequestException(badPrefix);
         const instance = await manager.save(
           manager.create(Instance, {
             id,
@@ -156,6 +180,7 @@ export class InstancesService {
             country: (input.country ?? '').toUpperCase(),
             demo: input.demo ?? false,
             status: 'creating',
+            databasePrefix: prefix,
             ...ports,
           }),
         );
@@ -164,29 +189,74 @@ export class InstancesService {
           name: hostname,
           main: true,
         });
-        return this.updates.insert(manager, instance, {
-          trigger: 'create',
-          upgrade: 'none',
-          database: 'create',
-          userId,
+        // Its own database, as upstream names it (Nayaka fork, Databases).
+        await manager.insert(InstanceDatabase, {
+          instanceId: instance.id,
+          name: `zill_${instance.id}`,
+          main: true,
+          status: 'ready',
         });
+        let source: Repository | null = null;
+        if (input.source && sourceKey) {
+          let repositoryId = newId();
+          while (await manager.existsBy(Repository, { id: repositoryId }))
+            repositoryId = newId();
+          source = await manager.save(
+            manager.create(Repository, {
+              id: repositoryId,
+              instanceId: instance.id,
+              position: null,
+              kind: 'source',
+              url: input.source.url,
+              branch: instance.odooVersion,
+              deployPublicKey: sourceKey.publicKey,
+              deployPrivateKey: this.secrets.encrypt(sourceKey.privateKey),
+              webhookSecret: this.secrets.encrypt(webhookSecret),
+              updateOnPush: !instance.production,
+            }),
+          );
+          // Over SSH its key must be added first: Update now creates the database.
+          if (!isHttpsUrl(input.source.url))
+            return { instance, update: null, source };
+        }
+        return {
+          instance,
+          source,
+          update: await this.updates.insert(manager, instance, {
+            trigger: 'create',
+            upgrade: 'none',
+            database: 'create',
+            userId,
+          }),
+        };
       });
     } catch (error) {
       if (isUniqueViolation(error))
         throw new ConflictException('That name or host name is taken');
       throw error;
     }
-    const update = await this.updates.announce(inserted);
+    const { instance: created, update: inserted, source } = made;
+    const update = inserted && (await this.updates.announce(inserted));
+    if (!inserted)
+      await this.activity.changed(teamId, { kind: 'instance', id: created.id });
     return {
-      instance: await this.get(teamId, inserted.instance.id),
+      instance: await this.get(teamId, created.id),
       update,
-      adminPassword: inserted.adminPassword as string, // a create always has one
+      adminPassword: inserted?.adminPassword ?? null, // a create always has one
+      sourceRepository:
+        source &&
+        toRepositoryDto(
+          source,
+          `${this.publicUrl}/api/webhooks/repositories/${source.id}`,
+          webhookSecret,
+        ),
     };
   }
 
   /**
    * Production (owners): a change queues one update. The backup storage
-   * (owners and admins, T-093) queues nothing. Domains are changed under
+   * (owners and admins, T-093) and the database prefix (Nayaka fork) queue
+   * nothing. Domains are changed under
    * /domains since T-084 (DomainsService).
    */
   async change(
@@ -204,6 +274,20 @@ export class InstancesService {
         input.backupStorageId !== instance.backupStorageId
       ) {
         await this.pickStorage(manager, instance, input.backupStorageId);
+        picked = true;
+      }
+      // The prefix of databases added from now on (Nayaka fork): renames nothing.
+      if (
+        input.databasePrefix !== undefined &&
+        input.databasePrefix !== instance.databasePrefix
+      ) {
+        const problem =
+          input.databasePrefix &&
+          prefixProblem(input.databasePrefix, instance.id);
+        if (problem) throw new BadRequestException(problem);
+        await manager.update(Instance, instance.id, {
+          databasePrefix: input.databasePrefix,
+        });
         picked = true;
       }
       if (
@@ -405,7 +489,8 @@ export class InstancesService {
         })
       : null;
     if (!instance) throw new NotFoundException('Instance not found');
-    const name = `zill_${instance.id}`;
+    const name = await mainDatabase(this.dataSource.manager, instance.id);
+    const role = `zill_${instance.id}`;
     const version = instance.server.facts?.postgres_version;
     const sizes: {
       day: string;
@@ -420,11 +505,11 @@ export class InstancesService {
     );
     return {
       name,
-      role: name,
+      role,
       postgresVersion: typeof version === 'string' ? version : null,
       host: 'local socket',
       port: 5432,
-      connectCommand: `sudo -u ${name} psql ${name}`,
+      connectCommand: `sudo -u ${role} psql ${name}`,
       sizes: sizes.map((s) => ({
         day: s.day,
         databaseBytes: Number(s.database_bytes),

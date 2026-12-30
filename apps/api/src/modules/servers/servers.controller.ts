@@ -42,12 +42,14 @@ import {
   BootstrapDto,
   EditServerDto,
   NewServerDto,
+  OdooSourcesDto,
   RunDto,
   RunSummaryDto,
   ScannedHostKeyDto,
   ServerDto,
   ServersQuery,
   ServerSummaryDto,
+  UpdateOdooSourceDto,
 } from './dto.js';
 import { ServersService } from './servers.service.js';
 

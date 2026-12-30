@@ -1,0 +1,128 @@
+# Adds, removes or makes main one of an instance's databases (Nayaka fork,
+# server-layout.md, Databases), for instance_database. zill_databases is the list
+# after the action, so the instance's odoo.conf and site follow it: a database to add
+# is made first, then Odoo restarts serving it; a database to remove is no longer
+# served after the restart, then dropped or kept.
+#
+# A database to add never replaces one: the action stops before anything changes if
+# the server already has a database or a filestore of that name. If making it fails,
+# what this run made of it is dropped.
+
+- name: Prepare Postgres's home for Zillsh's tasks
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0700"
+  loop: [/var/lib/postgresql/.ansible, /var/lib/postgresql/.ansible/tmp]
+
+- name: Check the instance's deployment
+  ansible.builtin.import_tasks: deployed.yml
+
+- name: Read the instance's databases
+  ansible.builtin.import_tasks: databases.yml
+
+- name: Check the database against the list
+  ansible.builtin.assert:
+    that: >-
+      (zill_database_name not in odoo_instance_all_databases) if zill_database_action == 'remove'
+      else (zill_database_name == odoo_instance_database) if zill_database_action == 'main'
+      else (zill_database_name in odoo_instance_extra_databases)
+    # .get, not [ ]: Jinja reads a missing key as the attribute, and dicts have .copy.
+    fail_msg: >-
+      {{ {'remove': 'zill_databases must leave out the database to remove, ' ~ zill_database_name ~ '.',
+          'main': 'zill_databases must list ' ~ zill_database_name ~ ' first, to make it the main database.'}
+         .get(zill_database_action, 'zill_databases must list ' ~ zill_database_name ~ ' after the main database, to add it.') }}
+    quiet: true
+
+- name: Look for database {{ zill_database_name }}
+  become: true
+  become_user: postgres
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -tAc
+      - >-
+        SELECT r.rolname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+        WHERE d.datname = '{{ zill_database_name }}'
+  register: odoo_instance_database_owner
+  changed_when: false
+
+- name: Look for the files of database {{ zill_database_name }}
+  ansible.builtin.stat:
+    path: "{{ odoo_instance_home }}/data/filestore/{{ zill_database_name }}"
+    follow: false
+  register: odoo_instance_database_files
+
+- name: Add the database
+  when: zill_database_action in ['create', 'copy', 'upload']
+  block:
+    - name: Check the server has no database or files of that name
+      ansible.builtin.assert:
+        that:
+          - odoo_instance_database_owner.stdout | length == 0
+          - not odoo_instance_database_files.stat.exists
+        fail_msg: >-
+          This server already has {{ 'a database' if odoo_instance_database_owner.stdout | length > 0 else 'a filestore' }}
+          named {{ zill_database_name }}; Zillsh never replaces one. Choose another name.
+        quiet: true
+
+    - name: Check the instance to copy from
+      when: zill_database_action == 'copy'
+      ansible.builtin.import_tasks: copy_source.yml
+
+    - name: Make the database
+      vars:
+        odoo_instance_new_database: "{{ zill_database_name }}"
+      block:
+        - name: Create the database, empty
+          ansible.builtin.include_tasks: new_database.yml
+
+        - name: Fill it as Odoo's database manager does
+          when: zill_database_action == 'create'
+          ansible.builtin.include_tasks: init_database.yml
+
+        - name: Copy into it database {{ zill_copy_from_database | default('') }}
+          when: zill_database_action == 'copy'
+          ansible.builtin.include_tasks: copy.yml
+          vars:
+            odoo_instance_copy_database: "{{ zill_copy_from_database }}"
+            odoo_instance_copy_neutralize: "{{ zill_neutralize }}"
+
+        - name: Restore the uploaded backup into it
+          when: zill_database_action == 'upload'
+          ansible.builtin.include_tasks: upload.yml
+      rescue:
+        - name: Drop what this run made of the database
+          become: true
+          become_user: postgres
+          ansible.builtin.command:
+            argv: [psql, -v, ON_ERROR_STOP=1, -c, "DROP DATABASE IF EXISTS \"{{ zill_database_name }}\" WITH (FORCE)"]
+          changed_when: true
+
+        - name: Remove what this run made of its files
+          ansible.builtin.file:
+            path: "{{ odoo_instance_home }}/data/filestore/{{ zill_database_name }}"
+            state: absent
+
+        - name: Report why the database could not be made
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg | default('The database could not be made.') }}"
+
+- name: Check the database to remove is the instance's own
+  when: zill_database_action == 'remove'
+  ansible.builtin.assert:
+    that: odoo_instance_database_owner.stdout in ['', odoo_instance_user]
+    fail_msg: Database {{ zill_database_name }} belongs to {{ odoo_instance_database_owner.stdout }}, not to this instance.
+    quiet: true
+
+# odoo.conf, the site and a restart, with zill_databases as it is now.
+- name: Configure the instance with its databases
+  ansible.builtin.import_tasks: configure.yml
+
+- name: Drop or keep the database
+  when: zill_database_action == 'remove'
+  ansible.builtin.include_tasks: drop_database.yml
+  vars:
+    odoo_instance_drop_database: "{{ zill_database_name }}"

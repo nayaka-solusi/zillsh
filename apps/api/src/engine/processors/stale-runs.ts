@@ -3,7 +3,9 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
+import { rm } from 'node:fs/promises';
 import { DataSource } from 'typeorm';
+import type { DatabaseOptions } from '../../modules/instances/entities.js';
 
 const INTERRUPTED = 'Interrupted: Zillsh restarted during this run\n';
 

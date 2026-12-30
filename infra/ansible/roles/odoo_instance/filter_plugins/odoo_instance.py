@@ -32,7 +32,7 @@ GIT_URL = re.compile(
 )
 BRANCH = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._/-]{0,254}")
 COMMIT = re.compile(r"([0-9a-f]{7,40})?")
-KINDS = ("addons", "enterprise")
+KINDS = ("addons", "enterprise", "source")
 
 # --- zill_odoo_conf ----------------------------------------------------------------
 
@@ -114,13 +114,15 @@ def _capped(name, problems):
 
 def repository_problems(repositories):
     """zill_repositories: an ordered list, which may be empty, of
-    {id, url, branch, commit, deploy_key, kind}, at most one of kind enterprise."""
+    {id, url, branch, commit, deploy_key, kind}, at most one of kind enterprise and
+    one of kind source (Nayaka fork: the instance's Odoo source)."""
     name = "zill_repositories"
     if not isinstance(repositories, Sequence) or isinstance(repositories, (str, bytes)):
         return [name + " must be a list of repositories"]
     problems = []
     seen = {}
     enterprise = []
+    source = []
     for position, repository in enumerate(repositories, 1):
         where = "%s item %d" % (name, position)
         if not isinstance(repository, Mapping) or not all(
@@ -142,11 +144,15 @@ def repository_problems(repositories):
         if not COMMIT.fullmatch(repository["commit"]):
             problems.append(where + ": commit must be empty or a commit SHA of 7 to 40 lowercase hex digits")
         if repository["kind"] not in KINDS:
-            problems.append(where + ": kind must be addons or enterprise")
+            problems.append(where + ": kind must be addons, enterprise or source")
         elif repository["kind"] == "enterprise":
             enterprise.append(str(position))
+        elif repository["kind"] == "source":
+            source.append(str(position))
     if len(enterprise) > 1:
         problems.append("%s may hold one enterprise repository, not %d (items %s)" % (name, len(enterprise), ", ".join(enterprise)))
+    if len(source) > 1:
+        problems.append("%s may hold one source repository, not %d (items %s)" % (name, len(source), ", ".join(source)))
     return _capped(name, problems)
 
 

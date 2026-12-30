@@ -118,7 +118,8 @@ export class UpdatesService {
 
   /**
    * Whether anything runs on the instance: an update, a settings change, a
-   * restart, a domains run or a backup queued or running, or a restore or
+   * restart, a domains run, a databases run (Nayaka fork) or a backup queued
+   * or running, or a restore or
    * removal running (its status). Settings changes, restarts and domain
    * changes wait for none of them.
    */
@@ -131,7 +132,8 @@ export class UpdatesService {
          UNION ALL SELECT run_id FROM settings_versions WHERE instance_id = $1
          UNION ALL SELECT run_id FROM backups WHERE instance_id = $1
          UNION ALL SELECT restart_run_id FROM instances WHERE id = $1
-         UNION ALL SELECT domains_run_id FROM instances WHERE id = $1)
+         UNION ALL SELECT domains_run_id FROM instances WHERE id = $1
+         UNION ALL SELECT databases_run_id FROM instances WHERE id = $1)
        LIMIT 1`,
       [instance.id],
     )) as unknown[];

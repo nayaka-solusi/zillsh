@@ -14,14 +14,15 @@ import { RecordPage } from "@/components/kit/record-page";
 import { StatusPill, statusWords } from "@/components/kit/status-pill";
 import { LogPanel } from "@/components/log-panel";
 import { ServerMetrics } from "@/components/metrics";
+import { OdooSources } from "@/components/odoo-sources";
 import { ConnectServer, InstallKey, type Run } from "@/components/connect-server";
 import { CopyField } from "@/components/copy-field";
+import type { components } from "@/lib/api/schema";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useApiCall } from "@/hooks/use-api-call";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { api } from "@/lib/api/client";
-import type { components } from "@/lib/api/schema";
 import { runFailure } from "@/lib/run-failure";
 
 type Server = components["schemas"]["ServerDto"];
@@ -50,6 +51,7 @@ export function ServerView({
   initialServer,
   initialRun,
   runs,
+  odooSources,
   canManage,
 }: {
   team: { id: string };
@@ -58,6 +60,7 @@ export function ServerView({
   /** The page of the server's runs, with its toolbar. */
   runs?: ReactNode;
   canManage: boolean;
+  odooSources: components["schemas"]["OdooSourcesDto"];
 }) {
   const teamId = team.id;
   const router = useRouter();
@@ -227,6 +230,8 @@ export function ServerView({
         )}
 
         {server.facts && <ServerMetrics teamId={teamId} serverId={serverId} />}
+
+        <OdooSources teamId={teamId} serverId={serverId} initial={odooSources} canManage={canManage} />
 
         <Panel title={`Latest run${run ? `: ${run.playbook}, ${runStatus[run.status].toLowerCase()}` : ""}`}>
           {run ? <LogPanel log={run.log} label="Run log" /> : <p className="text-muted-foreground">No runs yet.</p>}

@@ -10,7 +10,9 @@ import {
   Matches,
   MaxLength,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { PageQuery } from '../../common/pagination.js';
 import { ActorDto } from '../activity/dto.js';
 import type { RunStatus } from '../servers/entities.js';
@@ -20,7 +22,11 @@ import {
   CHECK_RESULTS,
   type CheckResult,
   DATABASE_MODES,
+  DATABASE_OPERATIONS,
+  DATABASE_STATUSES,
   type DatabaseMode,
+  type DatabaseOperation,
+  type DatabaseStatus,
   INSTANCE_STATUSES,
   type InstanceStatus,
   ODOO_VERSIONS,
@@ -30,9 +36,12 @@ import {
   SETTINGS_STATUSES,
   type SettingsStatus,
   UPDATE_TRIGGERS,
+  UPLOAD_FORMATS,
   type Upgrade,
   type UpdateTrigger,
+  type UploadFormat,
 } from './entities.js';
+import { DATABASE_PREFIX, DATABASE_SUFFIX } from './databases-store.js';
 import { GIT_URL } from './git.js';
 import { MAX_BRANCHES } from './git-refs.js';
 import { FILE_PATHS, type FilePath, MAX_FILE_BYTES } from './settings-files.js';
@@ -216,7 +225,8 @@ export class AttachRepositoryDto {
   @ApiPropertyOptional({
     enum: REPOSITORY_KINDS,
     default: 'addons',
-    description: 'At most one enterprise repository per instance',
+    description:
+      "At most one enterprise and one source repository per instance. source (Nayaka fork): a checkout of Odoo itself that runs the instance in place of the server's shared source",
   })
   @IsOptional()
   @IsIn(REPOSITORY_KINDS)
@@ -225,7 +235,7 @@ export class AttachRepositoryDto {
   @ApiPropertyOptional({
     example: 'main',
     description:
-      "Default main. For enterprise, always the instance's Odoo version, its default",
+      "Default main. For enterprise and source, always the instance's Odoo version, their default",
   })
   @IsOptional()
   @IsString()
@@ -547,15 +557,27 @@ export class CreatedInstanceDto {
 
   @ApiProperty({
     type: UpdateDto,
-    description: 'The queued update that creates its database',
+    nullable: true,
+    description:
+      'The queued update that creates its database. Null when its source repository is read over SSH (Nayaka fork): Update now creates the database once its deploy key is added',
   })
-  update: UpdateDto;
+  update: UpdateDto | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
     description:
-      "The password of the database's admin user. Shown only here, never stored",
+      "The password of the database's admin user. Shown only here, never stored. Null with update",
   })
-  adminPassword: string;
+  adminPassword: string | null;
+
+  @ApiProperty({
+    type: () => RepositoryDto,
+    nullable: true,
+    description:
+      'Nayaka fork: its source repository, with the deploy key to add to it, when source was given',
+  })
+  sourceRepository: RepositoryDto | null;
 }
 
 export class InstanceChangeDto {

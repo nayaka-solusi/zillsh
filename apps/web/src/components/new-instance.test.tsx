@@ -23,9 +23,9 @@ function renderForm(baseDomain: string | null = "zill.test") {
 
 const sections = () => Array.from(document.querySelectorAll("[data-form-section]")).map((s) => s.getAttribute("aria-label"));
 
-test("three sections, Instance, Production and Database, then Create instance", () => {
+test("sections Instance, Production, Database and Odoo source and databases, then Create instance", () => {
   renderForm();
-  expect(sections()).toEqual(["Instance", "Production", "Database"]);
+  expect(sections()).toEqual(["Instance", "Production", "Database", "Odoo source and databases"]);
   expect(screen.getByRole("combobox", { name: "Server" }).textContent).toBe("web-1web-2");
   expect(screen.getByRole("combobox", { name: "Language" })).toHaveProperty("value", "en_US");
   expect(screen.getByRole("combobox", { name: "Country" })).toHaveProperty("value", "");

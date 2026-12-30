@@ -85,3 +85,26 @@ test("answers 502 when the API cannot be reached", async () => {
 
   expect(response.status).toBe(502);
 });
+
+test("streams a multipart upload through to the API unchanged", async () => {
+  const dump = "d".repeat(3 * 1024 * 1024);
+  const form = new FormData();
+  form.set("name", "shop");
+  form.set("format", "odoo_zip");
+  form.set("dump", new Blob([dump]), "dump.zip");
+
+  const response = await POST(
+    new Request("http://dashboard.test/api/teams/t1/instances/i1/databases/upload", {
+      method: "POST",
+      headers: { "x-zill-upload": "1" },
+      body: form,
+    }),
+  );
+
+  expect(response.status).toBe(201);
+  expect(received.url).toBe("/teams/t1/instances/i1/databases/upload");
+  expect(received.headers["x-zill-upload"]).toBe("1");
+  expect(received.headers["content-type"]).toMatch(/^multipart\/form-data; boundary=/);
+  expect(received.body).toContain('name="format"\r\n\r\nodoo_zip');
+  expect(received.body).toContain(dump);
+});

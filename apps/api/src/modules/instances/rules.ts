@@ -56,6 +56,8 @@ export function branchProblem(
 ): string | null {
   if (kind === 'enterprise' && branch !== odooVersion)
     return `The Enterprise repository's branch is the instance's Odoo version, ${odooVersion}`;
+  if (kind === 'source' && branch !== odooVersion)
+    return `The Odoo source repository's branch is the instance's Odoo version, ${odooVersion}`;
   return null;
 }
 

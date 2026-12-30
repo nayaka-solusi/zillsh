@@ -87,6 +87,32 @@ export interface InstanceDomainsJob {
 }
 
 /**
+ * Add, remove or make main one of an instance's databases with the
+ * instance_database playbook (Nayaka fork), which then restarts Odoo with the
+ * new list. What it does is the database's operation and options.
+ */
+export const INSTANCE_DATABASE = 'instance.database';
+
+export interface InstanceDatabaseJob {
+  databaseId: string;
+  runId: string;
+}
+
+/**
+ * Bring a server's shared Odoo source of one version to its branch's head
+ * with the server_odoo_source playbook (Nayaka fork); with `restart`, then
+ * restart the running instances of that version that use it.
+ */
+export const SERVER_ODOO_SOURCE = 'server.odoo_source';
+
+export interface ServerOdooSourceJob {
+  serverId: string;
+  version: string;
+  runId: string;
+  restart: boolean;
+}
+
+/**
  * Scheduled daily: read the expiry of every issued certificate over TLS, and
  * raise certificate_expiring when renewal is failing (T-084). No payload.
  */

@@ -1,0 +1,110 @@
+# Adds, removes or makes main one of a deployed instance's databases, then applies the
+# instance's settings with the new list and restarts it (Nayaka fork). Contract:
+# docs/architecture/playbook-contract.md, section instance_database.
+- name: Change an Odoo instance's databases
+  hosts: target
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../roles/odoo_deps/defaults/main.yml # the Python of each supported Odoo version
+
+  pre_tasks:
+    - name: Check the engine passed a result file
+      ansible.builtin.assert:
+        that: zill_result_file | default('') | length > 0
+        fail_msg: zill_result_file is required; the engine passes it in vars.json
+        quiet: true
+
+    # Each check names its variable; the message lists every one that fails. The admin
+    # password is checked for its type only and never shown.
+    - name: Check the variables
+      ansible.builtin.assert:
+        that: instance_database_problems | length == 0
+        fail_msg: "{{ instance_database_problems | join('; ') }}"
+        quiet: true
+      vars:
+        instance_database_action: "{{ zill_database_action | default('') }}"
+        instance_database_checks:
+          zill_instance_id must be 8 lowercase letters and digits: >-
+            {{ zill_instance_id | default('') is match('^[a-z0-9]{8}\Z') }}
+          zill_odoo_version must be a supported Odoo version: >-
+            {{ zill_odoo_version | default('') in odoo_deps_python_versions }}
+          zill_http_port and zill_gevent_port must be two different ports from 1024 to 65535: >-
+            {{ zill_http_port | default('') is integer and zill_gevent_port | default('') is integer
+               and zill_http_port != zill_gevent_port
+               and [zill_http_port, zill_gevent_port] | min >= 1024 and [zill_http_port, zill_gevent_port] | max <= 65535 }}
+          zill_hostname must be a lowercase host name: >-
+            {{ zill_hostname | default('') is match('^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z') }}
+          zill_tls must be none or letsencrypt: >-
+            {{ zill_tls | default('') in ['none', 'letsencrypt'] }}
+          zill_mail_catcher must be true or false: >-
+            {{ zill_mail_catcher | default(none) is boolean }}
+          zill_databases must be a list of one database or more: >-
+            {{ zill_databases | default(none) is sequence and zill_databases is not string and zill_databases | length > 0 }}
+          zill_database_action must be create, copy, upload, remove or main: >-
+            {{ instance_database_action in ['create', 'copy', 'upload', 'remove', 'main'] }}
+          zill_database_name must be a database name: >-
+            {{ zill_database_name | default('') is match('^[A-Za-z_][A-Za-z0-9_]{0,39}\Z') }}
+          zill_language must be an Odoo language code, such as en_US, when zill_database_action is create: >-
+            {{ instance_database_action != 'create'
+               or zill_language | default('') is match('^[a-z]{2,3}(_[A-Z0-9]{2,3})?(@[A-Za-z]+)?\Z') }}
+          zill_country must be empty or an ISO 3166 alpha-2 country code when zill_database_action is create: >-
+            {{ instance_database_action != 'create'
+               or (zill_country | default(none) is string and zill_country is match('^([A-Za-z]{2})?\Z')) }}
+          zill_demo must be true or false when zill_database_action is create: >-
+            {{ instance_database_action != 'create' or zill_demo | default(none) is boolean }}
+          zill_admin_password must be a password when zill_database_action is create: >-
+            {{ instance_database_action != 'create'
+               or (zill_admin_password | default(none) is string and zill_admin_password | length > 0) }}
+          zill_copy_from must be an instance's id when zill_database_action is copy: >-
+            {{ instance_database_action != 'copy' or zill_copy_from | default('') is match('^[a-z0-9]{8}\Z') }}
+          zill_copy_from_database must be a database name when zill_database_action is copy: >-
+            {{ instance_database_action != 'copy' or zill_copy_from_database | default('') is match('^[A-Za-z_][A-Za-z0-9_]{0,39}\Z') }}
+          zill_upload_format must be odoo_zip or pg_dump when zill_database_action is upload: >-
+            {{ instance_database_action != 'upload' or zill_upload_format | default('') in ['odoo_zip', 'pg_dump'] }}
+          zill_upload_dump must be an absolute path when zill_database_action is upload: >-
+            {{ instance_database_action != 'upload' or zill_upload_dump | default('') is match('^/[^\s]*\Z') }}
+          zill_upload_filestore must be empty or an absolute path, and empty for an odoo_zip: >-
+            {{ instance_database_action != 'upload'
+               or zill_upload_filestore | default('') == ''
+               or (zill_upload_format | default('') == 'pg_dump' and zill_upload_filestore is match('^/[^\s]*\Z')) }}
+          zill_neutralize must be true or false when zill_database_action is copy or upload: >-
+            {{ instance_database_action not in ['copy', 'upload'] or zill_neutralize | default(none) is boolean }}
+          zill_keep_database must be true or false when zill_database_action is remove: >-
+            {{ instance_database_action != 'remove' or zill_keep_database | default(none) is boolean }}
+        instance_database_problems: "{{ instance_database_checks | dict2items | rejectattr('value') | map(attribute='key') }}"
+
+    # zill_odoo_conf and zill_requirements, both required.
+    - name: Check the instance's settings
+      ansible.builtin.import_role:
+        name: odoo_instance
+        tasks_from: check_settings
+
+    # zill_domains, optional: the site serves them.
+    - name: Check the instance's domains
+      ansible.builtin.import_role:
+        name: odoo_instance
+        tasks_from: check_domains
+
+  tasks:
+    - name: Change the instance's databases
+      ansible.builtin.import_role:
+        name: odoo_instance
+        tasks_from: database
+
+  post_tasks:
+    - name: Write the result for the engine
+      ansible.builtin.copy:
+        dest: "{{ zill_result_file }}"
+        mode: "0600"
+        content: "{{ instance_database_result | to_nice_json }}\n"
+      vars:
+        instance_database_result:
+          database: "{{ zill_database_name }}"
+          database_kept: "{{ (odoo_instance_dropped | default({})).database_kept | default('') }}"
+          filestore_kept: "{{ (odoo_instance_dropped | default({})).filestore_kept | default('') }}"
+          odoo_conf_managed: "{{ odoo_instance_conf_managed_report }}"
+          domains: "{{ odoo_instance_domain_results }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false # reports to the engine; changes nothing on the server

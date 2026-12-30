@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -202,4 +203,66 @@ export class NewThisServerDto {
   @IsString()
   @Length(1, 64)
   name: string;
+}
+
+/** A server's shared Odoo source of one version (Nayaka fork). */
+export class OdooSourceDto {
+  @ApiProperty({ example: '19.0' }) version: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The commit it is at; null when the server has none yet',
+  })
+  commit: string | null;
+
+  @ApiProperty({ type: String, nullable: true, format: 'date-time' })
+  committedAt: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: "The commit's first line",
+  })
+  message: string | null;
+
+  @ApiProperty({
+    description:
+      "The server's instances of this version that run it: those without an Odoo source repository of their own",
+  })
+  instances: number;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'Its latest server_odoo_source run, its log under …/runs/:id',
+  })
+  runId: string | null;
+}
+
+export class OdooSourcesDto {
+  @ApiProperty({
+    type: [OdooSourceDto],
+    description:
+      'Each version the server has a shared source of, or an instance of, oldest version first',
+  })
+  sources: OdooSourceDto[];
+
+  @ApiProperty({
+    description:
+      'False when the server could not be reached: commits are null, counts are right',
+  })
+  reachable: boolean;
+}
+
+export class UpdateOdooSourceDto {
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'When the commit changed, restart the running instances of that version that run it. Otherwise they run the new code from their next restart',
+  })
+  @IsOptional()
+  @IsBoolean()
+  restart?: boolean;
 }

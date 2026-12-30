@@ -1,0 +1,46 @@
+# Gives the copied database odoo_instance_new_database a life of its own: neutralized
+# with Odoo's own neutralize when odoo_instance_copy_neutralized (no mail, no scheduled
+# actions, no webhooks), and its own database secret and UUID, as Odoo's database
+# duplication does. A copied database.secret would let whoever runs the copy sign
+# tokens the source accepts.
+
+- name: Neutralize the copy with Odoo's own neutralize
+  when: odoo_instance_copy_neutralized | bool
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ odoo_instance_home }}/venv/bin/python"
+      - "{{ odoo_instance_source }}/odoo-bin"
+      - neutralize
+      - --config={{ odoo_instance_home }}/odoo.conf
+      - --database={{ odoo_instance_new_database }}
+      - --log-level=warn
+    chdir: "{{ odoo_instance_home }}"
+  changed_when: true
+
+# Neutralizing adds an active mail server at host "invalid" so that no mail leaves.
+# With the mail catcher, mail may leave Odoo: it stops at Mailpit.
+- name: Send the copy's mail to the mail catcher
+  when: odoo_instance_copy_neutralized | bool and zill_mail_catcher
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.command:
+    argv:
+      - psql
+      - --dbname={{ odoo_instance_new_database }}
+      - -c
+      - DELETE FROM ir_mail_server WHERE name = 'neutralization - disable emails' AND smtp_host = 'invalid'
+  register: odoo_instance_dummy_server
+  changed_when: "'DELETE 0' not in odoo_instance_dummy_server.stdout"
+
+- name: Give the copy its own database secret and UUID
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.command:
+    argv: "{{ odoo_instance_odoo_shell + ['--database=' ~ odoo_instance_new_database] }}"
+    chdir: "{{ odoo_instance_home }}"
+    stdin: |
+      env['ir.config_parameter'].init(force=True)
+      env.cr.commit()
+  changed_when: true

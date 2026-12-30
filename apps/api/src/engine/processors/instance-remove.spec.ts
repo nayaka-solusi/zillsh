@@ -52,6 +52,13 @@ describe('InstanceRemove with choices', () => {
           });
         return Promise.resolve(null);
       }),
+      // Its databases (Nayaka fork): every one goes with it.
+      find: vi.fn(() =>
+        Promise.resolve([
+          { name: 'zill_shop0001', status: 'ready' },
+          { name: 'Shop_UAT', status: 'ready' },
+        ]),
+      ),
       delete: vi.fn(() => Promise.resolve()),
       update: vi.fn(() => Promise.resolve()),
     };
@@ -59,14 +66,14 @@ describe('InstanceRemove with choices', () => {
     runs = {
       claim: vi.fn(() => Promise.resolve({ actorId: 'user-1' })),
       execute: vi.fn(
-        (
+        async (
           _runId: string,
           _server: unknown,
           _playbook: string,
-          prepare: () => Record<string, unknown>,
+          prepare: () => Promise<Record<string, unknown>>,
         ) => {
-          vars = prepare();
-          return Promise.resolve(outcome);
+          vars = await prepare();
+          return outcome;
         },
       ),
       finish: vi.fn(() => Promise.resolve()),
@@ -93,6 +100,7 @@ describe('InstanceRemove with choices', () => {
     await job.run({ instanceId: 'shop0001', runId: 'run-1' });
 
     expect(vars).toEqual({
+      zill_databases: ['zill_shop0001', 'Shop_UAT'],
       zill_instance_id: 'shop0001',
       zill_hostname: 'shop.zill.test',
     });
@@ -120,6 +128,7 @@ describe('InstanceRemove with choices', () => {
       runId: 'run-b',
     });
     expect(vars).toEqual({
+      zill_databases: ['zill_shop0001', 'Shop_UAT'],
       zill_instance_id: 'shop0001',
       zill_hostname: 'shop.zill.test',
       zill_keep_database: true,

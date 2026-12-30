@@ -1,0 +1,23 @@
+# Creates, as postgres, the extensions odoo_instance_upload_extension_names in the
+# database odoo_instance_new_database, before an uploaded backup is restored into it:
+# the instance's role may not create them. Names are plain identifiers only.
+
+- name: Check the names of the extensions
+  ansible.builtin.assert:
+    that: odoo_instance_upload_extension_names | reject('match', '^[A-Za-z0-9_]{1,63}$') | list | length == 0
+    fail_msg: "The backup creates extensions with names Zillsh can't use: {{ odoo_instance_upload_extension_names | join(', ') }}."
+    quiet: true
+
+- name: Create the extensions the backup needs
+  become: true
+  become_user: postgres
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -v
+      - ON_ERROR_STOP=1
+      - --dbname={{ odoo_instance_new_database }}
+      - -c
+      - CREATE EXTENSION IF NOT EXISTS "{{ item }}"
+  loop: "{{ odoo_instance_upload_extension_names }}"
+  changed_when: true

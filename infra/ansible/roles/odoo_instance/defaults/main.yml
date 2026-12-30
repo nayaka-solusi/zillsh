@@ -6,14 +6,34 @@ odoo_instance_unit: "zill-odoo@{{ zill_instance_id }}"
 odoo_instance_vhost: "zill-{{ zill_instance_id }}.conf"
 odoo_instance_source: "/opt/zill/src/{{ zill_odoo_version }}/odoo"
 
-# The instance's databases (Nayaka fork, server-layout.md, Databases): root may list
-# them by full name in this file, one per line, the first in place of zill_<id> and the
-# others served beside it. tasks/databases.yml reads it into odoo_instance_database and
-# odoo_instance_extra_databases.
-odoo_instance_databases_file: "{{ odoo_instance_home }}/databases.txt"
+# The instance's databases (Nayaka fork, server-layout.md, Databases): zill_databases
+# names them, the first in place of zill_<id> and the others served beside it.
+# tasks/databases.yml reads it into odoo_instance_database and odoo_instance_extra_databases.
 odoo_instance_extra_databases: []
 odoo_instance_all_databases: "{{ [odoo_instance_database] + odoo_instance_extra_databases }}"
 odoo_instance_multi_database: "{{ odoo_instance_extra_databases | length > 0 }}"
+
+# Odoo run once as the instance user (a database to create, upgrade or neutralize), and
+# Odoo's shell; each task adds --database. odoo_instance_source is the deploy's or
+# configure's: the shared source, or the instance's Odoo source repository.
+odoo_instance_odoo:
+  - "{{ odoo_instance_home }}/venv/bin/python"
+  - "{{ odoo_instance_source }}/odoo-bin"
+  - --config={{ odoo_instance_home }}/odoo.conf
+  - --stop-after-init
+  - --no-http
+  - --log-level=warn
+odoo_instance_odoo_shell:
+  - "{{ odoo_instance_home }}/venv/bin/python"
+  - "{{ odoo_instance_source }}/odoo-bin"
+  - shell
+  - --config={{ odoo_instance_home }}/odoo.conf
+  - --no-http
+  - --log-level=warn
+# Odoo 19 loads demo data only when asked; earlier versions unless told not to.
+odoo_instance_demo: >-
+  {{ (['--with-demo'] if zill_demo else []) if zill_odoo_version is version('19.0', '>=')
+     else ([] if zill_demo else ['--without-demo=all']) }}
 
 # The Python of the instance's Odoo version, from odoo_deps (the playbook loads its defaults).
 odoo_instance_python: "{{ odoo_deps_python_versions[zill_odoo_version] }}"

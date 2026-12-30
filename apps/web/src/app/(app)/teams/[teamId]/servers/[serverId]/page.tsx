@@ -51,6 +51,8 @@ async function Server({ params, searchParams }: Props) {
     params: { path, query: { limit, offset, q: search } },
   });
   const now = await requestTime();
+  const { data: odooSources } = await client.GET("/teams/{teamId}/servers/{serverId}/odoo-sources", { params: { path } });
+  if (!odooSources) throw new Error(`GET odoo-sources failed for server ${serverId}`);
 
   return (
     <ServerView
@@ -71,6 +73,7 @@ async function Server({ params, searchParams }: Props) {
         />
       }
       canManage={canManageServers(team.role)}
+      odooSources={odooSources}
     />
   );
 }

@@ -1,0 +1,59 @@
+# Checks database zill_copy_from_database (or zill_<id>) of instance zill_copy_from can
+# be copied into this instance: the instance is on the server with the same Odoo
+# version, and its role owns that database. Sets odoo_instance_copy_database. Before
+# anything changes, so a copy that cannot be made leaves this instance as it was. The
+# source may be this very instance (instance_database, Nayaka fork).
+
+- name: Look for instance {{ zill_copy_from }}
+  ansible.builtin.slurp:
+    src: /opt/zill/instances/{{ zill_copy_from }}/instance.env
+  register: odoo_instance_source_env
+  failed_when: false
+
+# Its own database, zill_copy_from_database (Nayaka fork), or zill_<id>. Only one
+# its role owns is copied.
+- name: Name the database of instance {{ zill_copy_from }}
+  ansible.builtin.set_fact:
+    odoo_instance_copy_database: "{{ zill_copy_from_database | default('', true) or 'zill_' ~ zill_copy_from }}"
+
+- name: Check the name of the database to copy
+  ansible.builtin.assert:
+    that: odoo_instance_copy_database is match('^[A-Za-z_][A-Za-z0-9_]{0,39}$')
+    fail_msg: zill_copy_from_database must be a database name.
+    quiet: true
+
+- name: Look for the database of instance {{ zill_copy_from }}
+  become: true
+  become_user: postgres
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -tAc
+      - >-
+        SELECT 1 FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+        WHERE d.datname = '{{ odoo_instance_copy_database }}' AND r.rolname = 'zill_{{ zill_copy_from }}'
+  register: odoo_instance_source_database
+  changed_when: false
+
+- name: Check the copy can be made
+  ansible.builtin.assert:
+    that:
+      - odoo_instance_source_env.content is defined
+      - odoo_instance_source_database.stdout == '1'
+    fail_msg: There is no instance {{ zill_copy_from }} with database {{ odoo_instance_copy_database }} on this server to copy from.
+    quiet: true
+
+# instance.env names the version since the Odoo source repository (Nayaka fork);
+# before, only the shared source's path did.
+- name: Check both instances run the same Odoo version
+  ansible.builtin.assert:
+    that: odoo_instance_copy_version == zill_odoo_version
+    fail_msg: >-
+      Instance {{ zill_copy_from }} does not run Odoo {{ zill_odoo_version }}
+      ({{ odoo_instance_source_env.content | b64decode | trim }}); a copy needs the same version.
+    quiet: true
+  vars:
+    odoo_instance_copy_env: "{{ odoo_instance_source_env.content | b64decode }}"
+    odoo_instance_copy_version: >-
+      {{ odoo_instance_copy_env | regex_search('(?<=^ZILL_ODOO_VERSION=)[0-9]+[.][0-9]+', multiline=True)
+         or odoo_instance_copy_env | regex_search('(?<=/opt/zill/src/)[0-9]+[.][0-9]+(?=/odoo)') }}

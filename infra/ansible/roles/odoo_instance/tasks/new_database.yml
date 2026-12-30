@@ -1,0 +1,28 @@
+# Makes odoo_instance_new_database an empty database of the instance, owned by its role
+# with no other role allowed to connect, and removes the files of one of that name
+# dropped before. A deploy that creates or copies the instance's own database, and
+# instance_database adding one (Nayaka fork), start here. Database names are quoted:
+# they may hold capitals.
+
+- name: Create the new database, empty, {{ odoo_instance_new_database }}
+  become: true
+  become_user: postgres
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -v
+      - ON_ERROR_STOP=1
+      - -c
+      - DROP DATABASE IF EXISTS "{{ odoo_instance_new_database }}" WITH (FORCE)
+      - -c
+      - CREATE DATABASE "{{ odoo_instance_new_database }}" OWNER {{ odoo_instance_user }} TEMPLATE template0 ENCODING 'UTF8'
+      - -c
+      - REVOKE ALL ON DATABASE "{{ odoo_instance_new_database }}" FROM PUBLIC
+  changed_when: true
+
+- name: Remove the files of the dropped database
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.file:
+    path: "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
+    state: absent

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ActivityService } from '../../modules/activity/activity.service.js';
+import { databasesVars } from '../../modules/instances/databases-store.js';
 import { domainsVars } from '../../modules/instances/domain-rules.js';
 import {
   domainsOf,
@@ -155,16 +156,12 @@ export class InstanceConfigure {
     if (instance.status === 'stopped')
       return skip('the instance is stopped, so it was not restarted.');
 
-    const versions: Record<SettingsKind, SettingsVersion | null> = {
-      odoo_conf: await appliedVersion(db, instance.id, 'odoo_conf'),
-      requirements: await appliedVersion(db, instance.id, 'requirements'),
-    };
-    const domains = await domainsOf(db, instance.id);
+    const vars = await this.currentVars(instance, team);
     const outcome = await this.runs.execute(
       runId,
       server,
       'instance_configure',
-      () => this.vars(instance, team, versions, domains),
+      () => vars,
     );
     await this.runs.finish(runId, outcome);
     if (outcome.ok) await this.certificates(instance, outcome.result?.domains);
@@ -200,6 +197,7 @@ export class InstanceConfigure {
   ) {
     const mailCatcher = !instance.production;
     return {
+      ...(await databasesVars(this.dataSource.manager, instance.id)),
       zill_instance_id: instance.id,
       zill_odoo_version: instance.odooVersion,
       zill_http_port: instance.httpPort,

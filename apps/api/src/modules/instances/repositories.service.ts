@@ -45,6 +45,12 @@ const REPOSITORY_ID = /^[a-z0-9]{8}$/;
 const isUniqueViolation = (error: unknown) =>
   (error as { driverError?: { code?: string } }).driverError?.code === '23505';
 
+/** At most one of these per instance, enforced by Postgres. */
+const ONE_OF = {
+  enterprise: 'This instance already has an Enterprise repository',
+  source: 'This instance already has an Odoo source repository',
+} as const;
+
 @Injectable()
 export class RepositoriesService {
   private readonly publicUrl = loadConfig().publicUrl;
@@ -96,9 +102,9 @@ export class RepositoriesService {
       instance,
       repositoryId,
     );
-    if (repository.kind === 'enterprise')
+    if (repository.kind !== 'addons')
       throw new BadRequestException(
-        `The Enterprise repository's branch is the instance's Odoo version, ${instance.odooVersion}`,
+        `The ${repository.kind === 'enterprise' ? 'Enterprise' : 'Odoo source'} repository's branch is the instance's Odoo version, ${instance.odooVersion}`,
       );
     return this.listing(() =>
       isHttpsUrl(repository.url)
@@ -139,19 +145,16 @@ export class RepositoriesService {
         const instance = await this.updates.lock(manager, teamId, instanceId);
         this.updates.notRemoving(instance);
         const branch =
-          input.branch ??
-          (kind === 'enterprise' ? instance.odooVersion : 'main');
+          input.branch ?? (kind === 'addons' ? 'main' : instance.odooVersion);
         this.checkBranch(kind, branch, instance);
         if (
-          kind === 'enterprise' &&
+          kind !== 'addons' &&
           (await manager.existsBy(Repository, {
             instanceId: instance.id,
             kind: 'enterprise',
           }))
         )
-          throw new ConflictException(
-            'This instance already has an Enterprise repository',
-          );
+          throw new ConflictException(ONE_OF[kind]);
         const [{ last }] = (await manager.query(
           `SELECT coalesce(max(position), 0)::int AS last FROM repositories WHERE instance_id = $1`,
           [instance.id],
@@ -177,7 +180,7 @@ export class RepositoriesService {
     } catch (error) {
       if (isUniqueViolation(error))
         throw new ConflictException(
-          'This instance already has an Enterprise repository',
+          ONE_OF[kind === 'source' ? 'source' : 'enterprise'],
         );
       throw error;
     }

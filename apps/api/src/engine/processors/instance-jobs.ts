@@ -183,6 +183,12 @@ export class InstanceUpdate {
     // The applied settings files, and the domains, also fixed now.
     const settings = await appliedVersions(db, instance.id);
     const domains = await domainsOf(db, instance.id);
+    // Its databases, and a copy's source database: the source's main one.
+    const databases = await databasesVars(db, instance.id);
+    const copyFromDatabase =
+      update.database === 'copy' && update.copyFromId
+        ? await mainDatabase(db, update.copyFromId)
+        : null;
     await db.update(Update, update.id, { repositories: deploying });
     await this.dataSource.query(
       `UPDATE instances SET status = $2 WHERE id = $1 AND status <> 'removing'`,
@@ -196,6 +202,7 @@ export class InstanceUpdate {
       server,
       'instance_deploy',
       () => ({
+        ...databases,
         zill_instance_id: instance.id,
         zill_odoo_version: instance.odooVersion,
         zill_http_port: instance.httpPort,
@@ -217,7 +224,10 @@ export class InstanceUpdate {
         zill_tls_email: team.tlsEmail ?? '',
         zill_database: update.database,
         ...(update.database === 'copy'
-          ? { zill_copy_from: update.copyFromId }
+          ? {
+              zill_copy_from: update.copyFromId,
+              zill_copy_from_database: copyFromDatabase,
+            }
           : {}),
         ...(update.database === 'create'
           ? {
@@ -419,7 +429,8 @@ export class InstanceRemove {
       runId,
       server,
       'instance_remove',
-      () => ({
+      async () => ({
+        ...(await databasesVars(db, instance.id)),
         zill_instance_id: instance.id,
         zill_hostname: instance.hostname,
         ...(job.keepDatabase && { zill_keep_database: true }),

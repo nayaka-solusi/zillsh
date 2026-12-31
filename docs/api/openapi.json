@@ -5379,6 +5379,217 @@
         ]
       }
     },
+    "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}/backup": {
+      "get": {
+        "operationId": "DatabasesController_backup",
+        "parameters": [
+          {
+            "name": "instanceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "k3x9m2pa",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "description": "zip: Odoo's backup (dump.sql, filestore/, manifest.json), which Odoo and Upload restore. dump: a pg_dump custom-format archive, without the filestore",
+            "schema": {
+              "default": "zip",
+              "type": "string",
+              "enum": [
+                "zip",
+                "dump"
+              ]
+            }
+          },
+          {
+            "name": "teamId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The backup, streamed from the server while it is made (Content-Disposition: attachment; filename=\"<database>-<UTC time>.<zip|dump>\"). A failure after the first byte cuts the download"
+          },
+          "403": {
+            "description": "Developers"
+          },
+          "404": {
+            "description": "Not in your team, or not one of this instance's databases"
+          },
+          "409": {
+            "description": "code removing: the instance is being removed. Without code: the database is not ready, or the server has no trusted host key yet",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceConflictDto"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceConflictDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not back it up; the message says why"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "instances"
+        ]
+      }
+    },
+    "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}/restore": {
+      "post": {
+        "operationId": "DatabasesController_restore",
+        "parameters": [
+          {
+            "name": "instanceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "k3x9m2pa",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zill-upload",
+            "in": "header",
+            "description": "Must be 1: a form another site posts cannot set it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "teamId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The fields of RestoreDatabaseDto, and the files as for an upload. At most ZILL_UPLOAD_MAX_MB each",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "format",
+                  "dump"
+                ],
+                "properties": {
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "odoo_zip",
+                      "pg_dump"
+                    ]
+                  },
+                  "neutralize": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  },
+                  "keep": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  },
+                  "dump": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "filestore": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Being restored by the queued instance_database run: the upload is restored beside it, then Odoo stops, the database it replaces is kept or dropped, the restored one takes its name, and Odoo starts. If the restore fails, the database is as it was. The run deletes the files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseRunDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field breaks a rule, or dump is missing"
+          },
+          "403": {
+            "description": "Developers"
+          },
+          "404": {
+            "description": "Not in your team, or not one of this instance's databases"
+          },
+          "409": {
+            "description": "code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceConflictDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "instances"
+        ]
+      }
+    },
     "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}/main": {
       "post": {
         "operationId": "DatabasesController_makeMain",
@@ -10390,7 +10601,8 @@
             "enum": [
               "creating",
               "ready",
-              "removing"
+              "removing",
+              "restoring"
             ],
             "description": "creating while it is added, ready once Odoo serves it, removing while it is removed"
           },
@@ -10401,7 +10613,8 @@
               "copy",
               "upload",
               "remove",
-              "main"
+              "main",
+              "restore"
             ],
             "nullable": true,
             "description": "Its latest change from the Databases panel; null for the database Zillsh made with the instance"

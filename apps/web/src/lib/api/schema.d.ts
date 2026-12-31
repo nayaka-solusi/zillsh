@@ -1012,6 +1012,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DatabasesController_backup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DatabasesController_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teams/{teamId}/instances/{instanceId}/databases/{databaseId}/main": {
         parameters: {
             query?: never;
@@ -2867,12 +2899,12 @@ export interface components {
              * @description creating while it is added, ready once Odoo serves it, removing while it is removed
              * @enum {string}
              */
-            status: "creating" | "ready" | "removing";
+            status: "creating" | "ready" | "removing" | "restoring";
             /**
              * @description Its latest change from the Databases panel; null for the database Zillsh made with the instance
              * @enum {string|null}
              */
-            operation: "create" | "copy" | "upload" | "remove" | "main" | null;
+            operation: "create" | "copy" | "upload" | "remove" | "main" | "restore" | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -6815,6 +6847,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddedDatabaseDto"];
+                };
+            };
+            /** @description A field breaks a rule, or dump is missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Developers */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in your team, or not one of this instance's databases */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceConflictDto"];
+                };
+            };
+        };
+    };
+    DatabasesController_backup: {
+        parameters: {
+            query?: {
+                /** @description zip: Odoo's backup (dump.sql, filestore/, manifest.json), which Odoo and Upload restore. dump: a pg_dump custom-format archive, without the filestore */
+                format?: "zip" | "dump";
+            };
+            header?: never;
+            path: {
+                instanceId: string;
+                databaseId: string;
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup, streamed from the server while it is made (Content-Disposition: attachment; filename="<database>-<UTC time>.<zip|dump>"). A failure after the first byte cuts the download */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Developers */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in your team, or not one of this instance's databases */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code removing: the instance is being removed. Without code: the database is not ready, or the server has no trusted host key yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": components["schemas"]["InstanceConflictDto"];
+                    "application/octet-stream": components["schemas"]["InstanceConflictDto"];
+                };
+            };
+            /** @description The server could not back it up; the message says why */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DatabasesController_restore: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must be 1: a form another site posts cannot set it */
+                "x-zill-upload": string;
+            };
+            path: {
+                instanceId: string;
+                databaseId: string;
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        /** @description The fields of RestoreDatabaseDto, and the files as for an upload. At most ZILL_UPLOAD_MAX_MB each */
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @enum {string} */
+                    format: "odoo_zip" | "pg_dump";
+                    /** @enum {string} */
+                    neutralize?: "true" | "false";
+                    /** @enum {string} */
+                    keep?: "true" | "false";
+                    /** Format: binary */
+                    dump: string;
+                    /** Format: binary */
+                    filestore?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Being restored by the queued instance_database run: the upload is restored beside it, then Odoo stops, the database it replaces is kept or dropped, the restored one takes its name, and Odoo starts. If the restore fails, the database is as it was. The run deletes the files */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseRunDto"];
                 };
             };
             /** @description A field breaks a rule, or dump is missing */

@@ -186,6 +186,143 @@ export class DatabasesService {
         runId: queued.runId,
         adminPassword: null,
       };
+    });
+  }
+
+  /**
+   * Replaces one of the instance's databases with an upload, the main one
+   * included: the database it replaces is kept or dropped as a removal does.
+   * The files are the run's, as for an upload.
+   */
+  restore(
+    teamId: string,
+    instanceId: string,
+    databaseId: string,
+    input: RestoreDatabaseDto,
+    files: UploadedFiles,
+    userId: string,
+  ): Promise<DatabaseRunDto> {
+    return this.withUpload(files, () => {
+      const options: DatabaseOptions = {
+        ...this.uploadOptions(input, files),
+        keep: input.keep !== 'false',
+      };
+      return this.queueRun(
+        teamId,
+        instanceId,
+        userId,
+        async (manager, instance) => {
+          const row = await this.ready(manager, instance, databaseId);
+          row.operation = 'restore';
+          row.options = options;
+          row.status = 'restoring';
+          return manager.save(row);
+        },
+      );
+    });
+  }
+
+  /**
+   * Streams a backup of one of the instance's ready databases to `out`, as
+   * Odoo's database manager makes it, while the server makes it. Until its
+   * first byte, a failure is a JSON answer; after it, the download is cut.
+   */
+  async backup(
+    teamId: string,
+    instanceId: string,
+    databaseId: string,
+    format: BackupFormat,
+    out: Response,
+  ): Promise<void> {
+    const instance = await this.updates.find(teamId, instanceId);
+    if (instance.status === 'removing')
+      throw conflict('removing', 'This instance is being removed');
+    const db = this.dataSource.manager;
+    const row = await db.findOneBy(InstanceDatabase, {
+      id: databaseId,
+      instanceId: instance.id,
+    });
+    if (!row) throw new NotFoundException('Database not found');
+    if (row.status !== 'ready')
+      throw new ConflictException(`${row.name} is ${row.status}`);
+    const server = await db.findOneByOrFail(Server, { id: instance.serverId });
+    if (!server.hostKey)
+      throw new ConflictException(
+        "This instance's server has no trusted host key yet",
+      );
+
+    let started = false;
+    const sink = new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        if (!started) {
+          started = true;
+          out.writeHead(200, {
+            'Content-Type':
+              format === 'zip' ? 'application/zip' : 'application/octet-stream',
+            'Content-Disposition': `attachment; filename="${backupFileName(row.name, format)}"`,
+            'Cache-Control': 'no-store',
+            'X-Accel-Buffering': 'no',
+          });
+        }
+        if (out.write(chunk)) done();
+        else out.once('drain', () => done());
+      },
+    });
+    // Gone, the client takes the sink with it, and SshExec stops the command.
+    sink.on('error', () => undefined);
+    out.once('close', () => sink.destroy());
+    let result: { exitCode: number | null; stderr: string };
+    try {
+      result = await this.ssh.stream(
+        serverTarget(server, this.secrets),
+        backupCommand(instance.id, row.name, instance.odooVersion, format),
+        sink,
+        { maxBytes: Number.MAX_SAFE_INTEGER, timeoutMs: BACKUP_TIMEOUT_MS },
+      );
+    } catch {
+      result = { exitCode: null, stderr: 'Could not reach the server' };
+    }
+    if (result.exitCode === 0) {
+      await new Promise<void>((resolve) => sink.end(resolve));
+      out.end();
+      return;
+    }
+    if (started) {
+      out.destroy(); // the client sees an incomplete download
+      return;
+    }
+    const why = result.stderr.trim().split('\n').at(-1) ?? '';
+    throw new ServiceUnavailableException(
+      `Could not back up ${row.name}${why ? `: ${why}` : ''}`,
+    );
+  }
+
+  /** An upload's options, checked; its files are deleted if they are refused. */
+  private uploadOptions(
+    input: Pick<UploadDatabaseDto, 'format' | 'neutralize'>,
+    files: UploadedFiles,
+  ): DatabaseOptions {
+    if (!files.dump)
+      throw new BadRequestException('dump is required: the backup file');
+    if (files.filestore && input.format !== 'pg_dump')
+      throw new BadRequestException(
+        'filestore goes only with a pg_dump archive: an Odoo backup holds its own',
+      );
+    return {
+      format: input.format,
+      neutralize: input.neutralize === 'true',
+      uploadDump: files.dump.path,
+      ...(files.filestore ? { uploadFilestore: files.filestore.path } : {}),
+    };
+  }
+
+  /** Runs `queue`; if it throws, the upload's files go before the error does. */
+  private async withUpload<T>(
+    files: UploadedFiles,
+    queue: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await queue();
     } catch (error) {
       await Promise.all(
         [files.dump, files.filestore]

@@ -9,12 +9,12 @@ import type { components } from "@/lib/api/schema";
 export type Upgrade = components["schemas"]["UpdateNowDto"]["upgrade"];
 
 /** What the choice holds: the mode, and the module names as typed. */
-export type UpgradeValue = { mode: "none" | "list" | "all"; modules: string };
+export type UpgradeValue = { mode: "none" | "changed" | "list" | "all"; modules: string };
 
 const MODULE = /^[A-Za-z0-9_]+$/;
 
 /**
- * The API's `upgrade` from the choice: `none`, `all`, or the modules typed,
+ * The API's `upgrade` from the choice: `none`, `changed`, `all`, or the modules typed,
  * separated by commas or spaces, each once. A name Odoo can't have, or no name
  * at all, is an error to show under the field.
  */
@@ -28,18 +28,22 @@ export function upgradeOf(value: UpgradeValue): { upgrade: Upgrade } | { error: 
 }
 
 /**
- * Which modules an update upgrades: none (it only restarts Odoo), these (a
- * text field of comma-separated names) or all. Updates never install a module.
+ * Which modules an update upgrades: none (it only restarts Odoo), those the
+ * new commits changed (when `changed` offers it), these (a text field of
+ * comma-separated names) or all. Updates never install a module.
  */
 export function UpgradeChoice({
   value,
   onChange,
   error,
+  changed = false,
 }: {
   value: UpgradeValue;
   onChange(value: UpgradeValue): void;
   /** Shown under the module names. */
   error?: string;
+  /** Offer upgrading the modules the new commits changed. */
+  changed?: boolean;
 }) {
   const id = useId();
   const option = (mode: UpgradeValue["mode"], title: string, description: string) => (
@@ -61,6 +65,12 @@ export function UpgradeChoice({
         value={value.mode}
         onValueChange={(mode) => onChange({ ...value, mode: mode as UpgradeValue["mode"] })}
       >
+        {changed &&
+          option(
+            "changed",
+            "Upgrade the changed modules",
+            "Upgrades the installed modules the new commits changed, in each database. The main database first; the others follow while Odoo serves it.",
+          )}
         {option("none", "Don't upgrade modules", "Odoo restarts with the new code; the database is left as it is.")}
         {option("list", "Upgrade these modules", "Runs Odoo's upgrade of the modules you name, if installed.")}
         {option("all", "Upgrade all modules", "Runs Odoo's upgrade of every installed module. It takes longer.")}

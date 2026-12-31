@@ -260,7 +260,7 @@ function AccessStep({
         <Button
           type="button"
           disabled={!hydrated || pending}
-          onClick={() => afterSaving(() => deploy.start("none", onDone))}
+          onClick={() => afterSaving(() => deploy.start("changed", onDone))}
         >
           {deploy.pending ? "Deploying…" : saving ? "Saving…" : "Deploy it"}
         </Button>

@@ -97,6 +97,31 @@ export function UpdateView({
             </div>
           ))}
         </dl>
+        {update.databaseUpgrades.length > 1 && (
+          <ul aria-label="Database upgrades" className="grid gap-1 text-xs">
+            {update.databaseUpgrades.map((upgrade) => (
+              <li key={upgrade.database} className="min-w-0">
+                <span className="font-mono">{upgrade.database}</span>
+                <span className="text-muted-foreground">
+                  {": "}
+                  {upgrade.outcome === "none"
+                    ? "nothing to upgrade"
+                    : `${upgrade.outcome === "failed" ? "upgrading failed" : "upgraded"} ${upgradeWords(upgrade.modules)}`}
+                </span>
+                {upgrade.error && (
+                  <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono whitespace-pre-wrap text-destructive">
+                    {upgrade.error}
+                  </pre>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {update.databaseUpgrades.length === 1 && update.databaseUpgrades[0].modules.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Upgraded: <span className="font-mono">{upgradeWords(update.databaseUpgrades[0].modules)}</span>
+          </p>
+        )}
         {update.skippedUpgrades.length > 0 && (
           <p className="text-xs text-muted-foreground">
             Not installed, so not upgraded: <span className="font-mono">{update.skippedUpgrades.join(", ")}</span>

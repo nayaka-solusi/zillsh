@@ -51,8 +51,11 @@ export const UPDATE_TRIGGERS = [
 ] as const;
 export type UpdateTrigger = (typeof UPDATE_TRIGGERS)[number];
 
-/** What an update upgrades: nothing, everything, or these modules. */
-export type Upgrade = 'none' | 'all' | string[];
+/**
+ * What an update upgrades: nothing, everything, these modules, or (Nayaka
+ * fork) the installed modules its commits changed.
+ */
+export type Upgrade = 'none' | 'changed' | 'all' | string[];
 
 /** What an update does to the database, chosen when it is queued (playbook-contract.md). */
 export const DATABASE_MODES = ['create', 'keep', 'copy'] as const;
@@ -294,6 +297,19 @@ export interface Duplicate {
   repositories: string[];
 }
 
+/** Nayaka fork: how an update's upgrade of one database went. */
+export const UPGRADE_OUTCOMES = ['upgraded', 'failed', 'none'] as const;
+export type UpgradeOutcome = (typeof UPGRADE_OUTCOMES)[number];
+
+export interface DatabaseUpgrade {
+  database: string;
+  /** Those it upgraded or tried to; `['all']` for all. */
+  modules: string[];
+  outcome: UpgradeOutcome;
+  /** Odoo's last lines when it failed, else empty. */
+  error: string;
+}
+
 /** One pull-and-restart of an instance. Its status and log are its run's. */
 @Entity('updates')
 @Index(['instanceId', 'createdAt'])
@@ -353,6 +369,17 @@ export class Update {
     default: () => "'[]'",
   })
   skippedUpgrades: string[];
+
+  /**
+   * Nayaka fork: each database's upgrade, main first. The main database's
+   * runs while Odoo is stopped, the others' once it serves the main one.
+   */
+  @Column({
+    name: 'database_upgrades',
+    type: 'jsonb',
+    default: () => "'[]'",
+  })
+  databaseUpgrades: DatabaseUpgrade[];
 
   @Column({ name: 'created_by', type: 'uuid', nullable: true })
   createdBy: string | null;

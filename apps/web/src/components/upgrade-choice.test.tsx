@@ -5,11 +5,11 @@ import { upgradeOf, UpgradeChoice, type UpgradeValue } from "./upgrade-choice";
 
 afterEach(cleanup);
 
-function Choice({ initial }: { initial: UpgradeValue }) {
+function Choice({ initial, changed }: { initial: UpgradeValue; changed?: boolean }) {
   const [value, setValue] = useState(initial);
   return (
     <>
-      <UpgradeChoice value={value} onChange={setValue} />
+      <UpgradeChoice value={value} onChange={setValue} changed={changed} />
       <output>{JSON.stringify(upgradeOf(value))}</output>
     </>
   );
@@ -49,4 +49,13 @@ test("an error shows under the module names", () => {
   const modules = screen.getByRole("textbox", { name: "Modules to upgrade" });
   expect(modules.getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByText("x-y isn't a module name")).toBeDefined();
+});
+
+test("with changed, offers upgrading the changed modules first, and sends changed", async () => {
+  render(<Choice initial={{ mode: "changed", modules: "" }} changed />);
+  const radios = screen.getAllByRole("radio");
+  expect(radios).toHaveLength(4);
+  expect(radios[0].getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText("Upgrade the changed modules")).toBeDefined();
+  expect(result()).toEqual({ upgrade: "changed" });
 });

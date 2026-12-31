@@ -1,6 +1,8 @@
 // An update's module upgrade: `none` restarts only, `all` runs `-u all`, a
 // list runs `-u` on those modules (instance_deploy skips the ones not
-// installed). Nothing is ever installed by an update.
+// installed), `changed` (Nayaka fork) runs `-u` on the installed modules the
+// commits changed since each database's last upgrade. Nothing is ever
+// installed by an update.
 import { registerDecorator, type ValidationOptions } from 'class-validator';
 import type { Upgrade } from './entities.js';
 
@@ -10,9 +12,9 @@ export const MAX_UPGRADE_MODULES = 200;
 
 /** Why a value is not an upgrade choice, or null when it is one. */
 export function upgradeProblem(value: unknown): string | null {
-  if (value === 'none' || value === 'all') return null;
+  if (value === 'none' || value === 'changed' || value === 'all') return null;
   if (!Array.isArray(value))
-    return 'upgrade must be "none", "all" or a list of module names';
+    return 'upgrade must be "none", "changed", "all" or a list of module names';
   if (value.length > MAX_UPGRADE_MODULES)
     return `upgrade lists at most ${MAX_UPGRADE_MODULES} modules`;
   if (!value.every((m) => typeof m === 'string' && MODULE_NAME.test(m)))

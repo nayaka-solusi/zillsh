@@ -86,12 +86,12 @@ export function UpdateNowDialog({
   onOpenChange(open: boolean): void;
 }) {
   const hydrated = useHydrated();
-  const [value, setValue] = useState<UpgradeValue>({ mode: "none", modules: "" });
+  const [value, setValue] = useState<UpgradeValue>({ mode: "changed", modules: "" });
   const [invalid, setInvalid] = useState<string>();
   const update = useUpdateNow(teamId, instance);
 
   function close() {
-    setValue({ mode: "none", modules: "" });
+    setValue({ mode: "changed", modules: "" });
     setInvalid(undefined);
     update.clearError();
     onOpenChange(false);
@@ -121,6 +121,7 @@ export function UpdateNowDialog({
               </DialogDescription>
             </DialogHeader>
             <UpgradeChoice
+              changed
               value={value}
               onChange={(next) => {
                 setValue(next);

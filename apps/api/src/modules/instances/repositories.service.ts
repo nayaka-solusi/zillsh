@@ -236,7 +236,7 @@ export class RepositoriesService {
           )
             inserted = await this.updates.insert(manager, instance, {
               trigger: 'repository',
-              upgrade: 'none',
+              upgrade: 'changed',
               database: 'keep',
               userId: actor.userId,
             });
@@ -288,7 +288,7 @@ export class RepositoriesService {
         const inserted = (await this.updates.follows(manager, instance))
           ? await this.updates.insert(manager, instance, {
               trigger: 'repository',
-              upgrade: 'none',
+              upgrade: 'changed',
               database: 'keep',
               userId: actor.userId,
             })
@@ -343,7 +343,7 @@ export class RepositoriesService {
         )
           ? await this.updates.insert(manager, instance, {
               trigger: 'repository',
-              upgrade: 'none',
+              upgrade: 'changed',
               database: 'keep',
               userId,
             })

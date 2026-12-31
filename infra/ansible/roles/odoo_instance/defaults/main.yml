@@ -12,6 +12,9 @@ odoo_instance_source: "/opt/zill/src/{{ zill_odoo_version }}/odoo"
 odoo_instance_extra_databases: []
 odoo_instance_all_databases: "{{ [odoo_instance_database] + odoo_instance_extra_databases }}"
 odoo_instance_multi_database: "{{ odoo_instance_extra_databases | length > 0 }}"
+# Where each database's upgrade mark notes the commits of its last upgrade (Nayaka fork,
+# tasks/upgrade.yml).
+odoo_instance_upgrade_marks: "{{ odoo_instance_home }}/data/upgraded"
 
 # Odoo run once as the instance user (a database to create, upgrade or neutralize), and
 # Odoo's shell; each task adds --database. odoo_instance_source is the deploy's or

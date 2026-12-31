@@ -1,0 +1,37 @@
+# The extra databases' upgrades (Nayaka fork), once Odoo serves the main database again:
+# one at a time, beside the running Odoo, which reloads a database's registry when an
+# upgrade of it ends. Their users wait for theirs; the main database's don't. One that
+# fails stays at its old modules and its mark, so the next update with changed retries
+# it; it does not fail the update, whose code already runs, and is reported in the result.
+
+- name: Upgrade the other databases' modules while Odoo serves the main one (takes a while)
+  when: odoo_instance_upgrades[item] | length > 0
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.command:
+    argv: "{{ odoo_instance_odoo + ['--database=' ~ item, '--update=' ~ odoo_instance_upgrades[item] | join(',')] }}"
+    chdir: "{{ odoo_instance_home }}"
+  loop: "{{ odoo_instance_extra_databases }}"
+  register: odoo_instance_others_upgraded
+  changed_when: true
+  failed_when: false
+
+- name: Note how the other databases' upgrades went
+  ansible.builtin.set_fact:
+    odoo_instance_database_upgrades: >-
+      {{ odoo_instance_database_upgrades
+         + [{'database': item.item,
+             'modules': odoo_instance_upgrades[item.item],
+             'outcome': 'none' if item.skipped | default(false) else 'upgraded' if item.rc == 0 else 'failed',
+             'error': '' if item.skipped | default(false) or item.rc == 0
+                      else (item.stderr | trim)[-3000:] or 'Odoo exited with code ' ~ item.rc}] }}
+  loop: "{{ odoo_instance_others_upgraded.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Note the other databases upgraded at these commits
+  when: zill_upgrade in ['changed', 'all'] and odoo_instance_marked | length > 0
+  ansible.builtin.include_tasks: upgrade_mark.yml
+  vars:
+    odoo_instance_marked: >-
+      {{ odoo_instance_database_upgrades[1:] | rejectattr('outcome', 'eq', 'failed') | map(attribute='database') | list }}

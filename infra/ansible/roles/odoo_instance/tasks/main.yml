@@ -223,47 +223,9 @@
       vars:
         odoo_instance_new_database: "{{ odoo_instance_database }}"
 
-    # Module names are plain identifiers (the playbook checks them), so they may go into SQL.
-    # With extra databases, a module counts when any of them has it installed.
-    - name: Find which of the modules to upgrade are installed
-      when: zill_upgrade is not string and zill_upgrade | length > 0
-      become: true
-      become_user: "{{ odoo_instance_user }}"
-      ansible.builtin.command:
-        argv:
-          - psql
-          - --dbname={{ item }}
-          - -tAc
-          - >-
-            SELECT name FROM ir_module_module WHERE state IN ('installed', 'to upgrade')
-            AND name IN ('{{ zill_upgrade | join("', '") }}')
-      loop: "{{ odoo_instance_all_databases }}"
-      register: odoo_instance_installed
-      changed_when: false
-
-    - name: Note the modules to upgrade
-      ansible.builtin.set_fact:
-        odoo_instance_upgrade: >-
-          {{ ['all'] if zill_upgrade == 'all' else [] if zill_upgrade is string
-             else zill_upgrade | unique | select('in', odoo_instance_installed_names) | list }}
-        odoo_instance_skipped_upgrades: >-
-          {{ [] if zill_upgrade is string
-             else zill_upgrade | unique | reject('in', odoo_instance_installed_names) | list }}
-      vars:
-        odoo_instance_installed_names: >-
-          {{ odoo_instance_installed.results | default([]) | map(attribute='stdout_lines') | flatten | unique | list }}
-
-    # One database a run: Odoo refuses --update with several in db_name. A database
-    # without the module installed leaves it alone.
-    - name: Upgrade the modules asked for (takes a while)
-      when: odoo_instance_upgrade | length > 0
-      become: true
-      become_user: "{{ odoo_instance_user }}"
-      ansible.builtin.command:
-        argv: "{{ odoo_instance_odoo + ['--database=' ~ item, '--update=' ~ odoo_instance_upgrade | join(',')] }}"
-        chdir: "{{ odoo_instance_home }}"
-      loop: "{{ odoo_instance_all_databases }}"
-      changed_when: true
+    # The main database's; the others' follow once Odoo serves it (upgrade_others.yml).
+    - name: Upgrade the modules asked for
+      ansible.builtin.include_tasks: upgrade.yml
 
 - name: Start Odoo
   block:
@@ -284,3 +246,7 @@
 # as instance_domains does. A certificate that fails never fails the deploy.
 - name: Apply the instance's domains
   ansible.builtin.import_tasks: domains.yml
+
+- name: Upgrade the other databases
+  when: odoo_instance_extra_databases | length > 0
+  ansible.builtin.include_tasks: upgrade_others.yml

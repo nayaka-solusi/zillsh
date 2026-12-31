@@ -247,7 +247,7 @@ export class UpdatesService {
       });
       return this.insert(manager, instance, {
         trigger: database === 'keep' && undeployed ? 'repository' : 'manual',
-        upgrade: toUpgrade(upgrade, 'none'),
+        upgrade: toUpgrade(upgrade, 'changed'),
         database,
         toHeads: true,
         userId,
@@ -456,7 +456,7 @@ export class UpdatesService {
         if (waiting) return { joined: waiting.id };
         return this.insert(manager, instance, {
           trigger: 'push',
-          upgrade: 'none',
+          upgrade: 'changed',
           database: 'keep',
           userId: null,
         });

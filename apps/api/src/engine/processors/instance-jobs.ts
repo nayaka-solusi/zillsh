@@ -12,11 +12,14 @@ import {
   recordCertificates,
 } from '../../modules/instances/domains-store.js';
 import {
+  type DatabaseUpgrade,
   type Duplicate,
   Instance,
   Repository,
   Update,
   type UpdateRepository,
+  UPGRADE_OUTCOMES,
+  type UpgradeOutcome,
 } from '../../modules/instances/entities.js';
 import { isHttpsUrl, repositoryName } from '../../modules/instances/git.js';
 import {
@@ -54,6 +57,28 @@ function duplicatesOf(value: unknown): Duplicate[] {
     const { module, repositories } = (d ?? {}) as Record<string, unknown>;
     return typeof module === 'string'
       ? [{ module, repositories: texts(repositories) }]
+      : [];
+  });
+}
+
+/** Nayaka fork: the result's database_upgrades, each entry checked. */
+function databaseUpgradesOf(value: unknown): DatabaseUpgrade[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((d: unknown) => {
+    const { database, modules, outcome, error } = (d ?? {}) as Record<
+      string,
+      unknown
+    >;
+    return typeof database === 'string' &&
+      UPGRADE_OUTCOMES.includes(outcome as UpgradeOutcome)
+      ? [
+          {
+            database,
+            modules: texts(modules),
+            outcome: outcome as UpgradeOutcome,
+            error: (text(error) ?? '').slice(-4000),
+          },
+        ]
       : [];
   });
 }
@@ -281,6 +306,10 @@ export class InstanceUpdate {
         },
       ),
     );
+    const databaseUpgrades = databaseUpgradesOf(result.database_upgrades);
+    const failedUpgrades = databaseUpgrades
+      .filter((u) => u.outcome === 'failed')
+      .map((u) => u.database);
     const deployed = deploying.map((r, i) => {
       const fields = reported.get(r.id);
       return {
@@ -325,6 +354,7 @@ export class InstanceUpdate {
         ),
         duplicates: duplicatesOf(result.duplicates),
         skippedUpgrades: texts(result.skipped_upgrades),
+        databaseUpgrades,
       });
       await manager.query(
         `UPDATE instances SET current_update_id = $2, managed_conf = $3,
@@ -344,7 +374,13 @@ export class InstanceUpdate {
       });
     if (update.database === 'create')
       await record('instance.created', `${instance.name} created`);
-    else await record('update.succeeded', `${subject} succeeded`);
+    else
+      await record(
+        'update.succeeded',
+        failedUpgrades.length
+          ? `${subject} succeeded, but upgrading ${failedUpgrades.join(', ')} failed`
+          : `${subject} succeeded`,
+      );
     // After the update's bookkeeping. Never throws.
     await this.alerts.succeeded({
       kind: 'update_succeeded',

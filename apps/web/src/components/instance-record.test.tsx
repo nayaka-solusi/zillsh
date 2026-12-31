@@ -226,7 +226,7 @@ test("Update now opens its dialog; it queues the update and opens its page", asy
   await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Update now" })));
   expect(post).toHaveBeenCalledWith("/teams/{teamId}/instances/{instanceId}/updates", {
     params: { path: { teamId: "t1", instanceId: "k3x9m2pa" } },
-    body: { upgrade: "none" },
+    body: { upgrade: "changed" },
   });
   await vi.waitFor(() => expect(push).toHaveBeenCalledWith(`${base}/updates/u1`));
 });
@@ -474,6 +474,7 @@ const failedUpdate = (trigger: "manual" | "create", upgrade: components["schemas
     repositories: [],
     duplicates: [],
     skippedUpgrades: [],
+    databaseUpgrades: [],
     status: "failed",
     runId: "r7",
     createdAt: "2026-12-11T10:00:00Z",

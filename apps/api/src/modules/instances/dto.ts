@@ -36,6 +36,8 @@ import {
   SETTINGS_STATUSES,
   type SettingsStatus,
   UPDATE_TRIGGERS,
+  UPGRADE_OUTCOMES,
+  type UpgradeOutcome,
   UPLOAD_FORMATS,
   type Upgrade,
   type UpdateTrigger,
@@ -53,7 +55,7 @@ const RUN_STATUSES: RunStatus[] = ['queued', 'running', 'success', 'failed'];
 
 const UPGRADE_SCHEMA = {
   oneOf: [
-    { type: 'string', enum: ['none', 'all'] },
+    { type: 'string', enum: ['none', 'changed', 'all'] },
     { type: 'array', items: { type: 'string', pattern: '^[A-Za-z0-9_]+$' } },
   ],
   example: ['sale_custom'],
@@ -333,9 +335,9 @@ export class RepositoryOrderDto {
 export class UpdateNowDto {
   @ApiPropertyOptional({
     ...UPGRADE_SCHEMA,
-    default: 'none',
+    default: 'changed',
     description:
-      'none restarts only, all upgrades every module, a list upgrades those modules that are installed',
+      'none restarts only, changed upgrades the installed modules the new commits changed (per database, since its last upgrade), all upgrades every module, a list upgrades those modules that are installed',
   })
   @IsOptional()
   @IsUpgrade()
@@ -400,6 +402,26 @@ export class DuplicateDto {
   repositories: string[];
 }
 
+export class DatabaseUpgradeDto {
+  @ApiProperty({ example: 'zill_k3x9m2pa' }) database: string;
+
+  @ApiProperty({
+    type: [String],
+    example: ['sale_custom'],
+    description: 'Those it upgraded or tried to; ["all"] for all',
+  })
+  modules: string[];
+
+  @ApiProperty({
+    enum: UPGRADE_OUTCOMES,
+    description: 'none: it had nothing to upgrade',
+  })
+  outcome: UpgradeOutcome;
+
+  @ApiProperty({ description: "Odoo's last lines when it failed, else empty" })
+  error: string;
+}
+
 export class UpdateDto {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ example: 'k3x9m2pa' }) instanceId: string;
@@ -438,6 +460,13 @@ export class UpdateDto {
     description: 'Modules of the upgrade list that are not installed',
   })
   skippedUpgrades: string[];
+
+  @ApiProperty({
+    type: [DatabaseUpgradeDto],
+    description:
+      "Nayaka fork: each database's upgrade, main first; the others run once Odoo serves the main one, and one failing does not fail the update",
+  })
+  databaseUpgrades: DatabaseUpgradeDto[];
 
   @ApiProperty({ enum: RUN_STATUSES, description: "Its run's status" })
   status: RunStatus;

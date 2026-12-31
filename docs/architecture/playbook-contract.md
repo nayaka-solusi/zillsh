@@ -123,7 +123,7 @@ Variables. Every one is required unless the table says otherwise; variables of t
 | `zill_country` | `BE` or `""` | With `create`: an ISO 3166 alpha-2 code, either case, or `""` to leave the company's country empty. Not needed otherwise |
 | `zill_demo` | `false` | With `create`: `true` loads Odoo's demo data. Not needed otherwise |
 | `zill_admin_password` | | With `create`: the password of the `admin` user, any text but empty. Secret: `no_log`, never in the result. Not needed otherwise |
-| `zill_upgrade` | `none`, `all` or `["sale_custom"]` | Which modules the update upgrades; see below |
+| `zill_upgrade` | `none`, `changed`, `all` or `["sale_custom"]` | Which modules the update upgrades; see below |
 | `zill_mail_catcher` | `true` | `true` off production: Odoo sends its mail to the server's Mailpit, tagged `zill_<id>`. `false` for production: Odoo's own outgoing mail settings apply |
 | `zill_odoo_conf` | `"workers = 2\n"` | The instance's own `odoo.conf` lines, as text, `""` for none; see [The instance's settings](#the-instances-settings) |
 | `zill_requirements` | `"phonenumbers==8.13.40\n"` | The instance's own Python requirements, as text, `""` for none; see [The instance's settings](#the-instances-settings) |
@@ -150,7 +150,9 @@ The order of the list is the order of the Addons repositories in the addons path
 - **`copy`** drops the database, copies in `zill_copy_from`'s database (owned by this instance's role) and filestore (renamed for this database), runs Odoo's `neutralize` on it, and gives it its own database secret and UUID. With `zill_mail_catcher`, the copy's mail goes to Mailpit; its copied mail servers stay disabled. The source keeps running and is only read. A source that does not exist, or runs another Odoo version, fails the deploy before anything changes.
 - **None of them installs the repositories' modules.** Users install modules from Odoo's Apps.
 
-**`zill_upgrade`**, after the database step, while the instance is stopped: `none` upgrades nothing, so the update only restarts Odoo. `all` runs `-u all`. A list of module names (letters, digits and `_`, may be empty) runs `-u` on those that are installed (state `installed` or `to upgrade`); the others are skipped and reported in `skipped_upgrades`. Nothing is ever installed by an upgrade.
+**`zill_upgrade`**, after the database step: `none` upgrades nothing, so the update only restarts Odoo. `all` runs `-u all`. A list of module names (letters, digits and `_`, may be empty) runs `-u` on those that are installed (state `installed` or `to upgrade`); the others are skipped and reported in `skipped_upgrades`. `changed` (Nayaka fork) runs `-u` on the installed modules the repositories' commits changed since the database was last upgraded with `changed` or `all`: its upgrade mark (`data/upgraded/<database>.json`, [server-layout.md](server-layout.md#upgrade-marks-nayaka-fork)) notes those commits; without one, since the commits checked out before the update. A changed path counts for the module holding it, a changed folder (a submodule) for every module in it, and a repository with nothing to compare with (newly attached) for all its modules. Nothing is ever installed by an upgrade.
+
+The main database is upgraded while the instance is stopped; Odoo then starts and serves it, and the extra databases are upgraded after, one at a time, beside the running Odoo. An extra database's failed upgrade does not fail the update: it keeps its old modules and mark, so the next `changed` update retries it, and `database_upgrades` reports it. A failed upgrade of the main database fails the update, as before.
 
 What it does, in order:
 
@@ -172,7 +174,8 @@ Result:
 | `repositories` | One object per repository, in the order of `zill_repositories`, `[]` for none. Fields below |
 | `duplicates` | `[{"module": "sale_custom", "repositories": ["r4n8q2xd", "m2k7c9wa"]}]`: each module found in more than one repository, sorted by name, with the repositories' ids in addons path order. The first one's copy is the one Odoo loads. `[]` for none |
 | `database` | `"created"`, `"kept"` or `"copied"`: what the update did to the database |
-| `skipped_upgrades` | `["sale_extra"]`: the modules of a `zill_upgrade` list that are not installed, so not upgraded, in the list's order. `[]` for `none` and `all` |
+| `skipped_upgrades` | `["sale_extra"]`: the modules of a `zill_upgrade` list that are not installed, so not upgraded, in the list's order. `[]` for `none`, `changed` and `all` |
+| `database_upgrades` | (Nayaka fork) One entry per database of `zill_databases`, in its order: `database`, `modules` (those it upgraded or tried to, `["all"]` for `all`), `outcome` (`upgraded`, `failed`, or `none` when it had nothing to upgrade) and `error` (the last 3000 characters of what Odoo printed when it failed, else `""`) |
 | `url` | `"http://acme.zill.test"`, or `https://` once the main domain, `zill_hostname`, has its certificate |
 | `odoo_conf_managed` | Zillsh's lines of `odoo.conf`, from `; Managed by Zillsh…` to the last line before the instance's own, joined by line feeds, without a final one, with the database manager password as `admin_passwd = ********`. When `zill_odoo_conf` sets `workers`, the `workers` line is left out, so these lines followed by `zill_odoo_conf` show each key once; the `odoo.conf` on the server still has the text's `workers` line in Zillsh's place. Otherwise it holds `workers = 0`. Never holds a secret of the instance's own lines |
 | `domains` | Each domain's certificate, in the order of `zill_domains`. See [Domains](#domains) |

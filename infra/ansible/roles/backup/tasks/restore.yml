@@ -318,6 +318,13 @@
           loop: "{{ backup_extra_restored }}"
           changed_when: true
 
+        # Nayaka fork: the backup's modules are at its own commits, not the marked ones.
+        - name: Delete the upgrade marks of the replaced databases
+          ansible.builtin.file:
+            path: "{{ odoo_instance_upgrade_marks }}/{{ item }}.json"
+            state: absent
+          loop: "{{ [odoo_instance_database] + backup_extra_restored }}"
+
       always:
         - name: Start the instance
           when: backup_unit_enabled.stdout | trim != 'disabled'

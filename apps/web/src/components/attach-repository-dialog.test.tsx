@@ -139,7 +139,7 @@ test("Attach turns the dialog into the deploy key and webhook, then Deploy it qu
   await act(async () => fireEvent.click(within(second).getByRole("button", { name: "Deploy it" })));
   expect(post).toHaveBeenLastCalledWith("/teams/{teamId}/instances/{instanceId}/updates", {
     params: { path: { teamId: "t1", instanceId: "k3x9m2pa" } },
-    body: { upgrade: "none" },
+    body: { upgrade: "changed" },
   });
   await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/teams/t1/instances/k3x9m2pa/updates/u7"));
 });
@@ -275,7 +275,7 @@ test("SSH: I've added it lists the branches, the attached one picked; a branch p
   await vi.waitFor(() =>
     expect(post).toHaveBeenLastCalledWith("/teams/{teamId}/instances/{instanceId}/updates", {
       params: { path: { teamId: "t1", instanceId: "k3x9m2pa" } },
-      body: { upgrade: "none" },
+      body: { upgrade: "changed" },
     }),
   );
   expect(patch.mock.invocationCallOrder[0]).toBeLessThan(post.mock.invocationCallOrder.at(-1)!);

@@ -20,9 +20,13 @@
       - REVOKE ALL ON DATABASE "{{ odoo_instance_new_database }}" FROM PUBLIC
   changed_when: true
 
-- name: Remove the files of the dropped database
+# And its upgrade mark (Nayaka fork): the new database's modules are not at those commits.
+- name: Remove the files and the upgrade mark of the dropped database
   become: true
   become_user: "{{ odoo_instance_user }}"
   ansible.builtin.file:
-    path: "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
+    path: "{{ item }}"
     state: absent
+  loop:
+    - "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
+    - "{{ odoo_instance_upgrade_marks }}/{{ odoo_instance_new_database }}.json"

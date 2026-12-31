@@ -646,7 +646,7 @@ describe('instances, repositories, updates and the push webhook', () => {
       .expect(202);
     expect(deploy.body.update).toMatchObject({
       trigger: 'repository',
-      upgrade: 'none',
+      upgrade: 'changed',
     });
     await request(ctx.http)
       .delete(api(`/${shop.id}/repositories/${extra.id}`))
@@ -824,7 +824,7 @@ describe('instances, repositories, updates and the push webhook', () => {
       id: res.body.updateId,
       trigger: 'push',
       database: 'keep',
-      upgrade: 'none',
+      upgrade: 'changed',
       status: 'queued',
     });
     const job = await queue.getJob(update.runId);

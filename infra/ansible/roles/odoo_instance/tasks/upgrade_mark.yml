@@ -1,0 +1,21 @@
+# Notes that the databases odoo_instance_marked are upgraded at the repositories'
+# commits (Nayaka fork): changed_modules.py compares the next update's commits with these.
+
+- name: Create the folder of the upgrade marks
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.file:
+    path: "{{ odoo_instance_upgrade_marks }}"
+    state: directory
+    mode: "0700"
+
+- name: Write the upgrade marks
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.copy:
+    content: >-
+      {{ dict(odoo_instance_targets | default({}) | dict2items | map(attribute='key')
+              | zip(odoo_instance_targets | default({}) | dict2items | map(attribute='value.commit'))) | to_json }}
+    dest: "{{ odoo_instance_upgrade_marks }}/{{ item }}.json"
+    mode: "0600"
+  loop: "{{ odoo_instance_marked }}"

@@ -54,8 +54,8 @@
           zill_admin_password must be a password when zill_database is create: >-
             {{ zill_database | default('') != 'create'
                or (zill_admin_password | default(none) is string and zill_admin_password | length > 0) }}
-          zill_upgrade must be none, all or a list of module names: >-
-            {{ zill_upgrade | default(none) in ['none', 'all']
+          zill_upgrade must be none, changed, all or a list of module names: >-
+            {{ zill_upgrade | default(none) in ['none', 'changed', 'all']
                or (zill_upgrade | default(none) is sequence and zill_upgrade is not string and zill_upgrade is not mapping
                    and zill_upgrade | reject('string') | list | length == 0
                    and zill_upgrade | reject('match', '^[A-Za-z0-9_]+\Z') | list | length == 0) }}
@@ -112,6 +112,7 @@
           duplicates: "{{ odoo_instance_duplicates }}"
           database: "{{ odoo_instance_database_action }}"
           skipped_upgrades: "{{ odoo_instance_skipped_upgrades }}"
+          database_upgrades: "{{ odoo_instance_database_upgrades }}"
           # HTTPS once the main domain has its certificate.
           url: >-
             {{ ('https://' if (odoo_instance_domain_results | selectattr('name', 'eq', zill_hostname) | first).certificate == 'issued'

@@ -22,6 +22,7 @@ test("one repository: its short commit and message; more: how many", () => {
 
 test("the words for an update's upgrade", () => {
   expect(upgradeWords("none")).toBe("None");
+  expect(upgradeWords("changed")).toBe("Changed modules");
   expect(upgradeWords("all")).toBe("All modules");
   expect(upgradeWords(["sale_custom", "stock"])).toBe("sale_custom, stock");
 });

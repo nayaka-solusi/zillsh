@@ -93,6 +93,7 @@ export function toUpdateDto(update: Update, run: Run): Fields<UpdateDto> {
     repositories: update.repositories as UpdateRepositoryDto[],
     duplicates: update.duplicates,
     skippedUpgrades: update.skippedUpgrades,
+    databaseUpgrades: update.databaseUpgrades,
     status: run.status,
     runId: run.id,
     createdAt: update.createdAt,

@@ -99,6 +99,11 @@
     path: "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_drop_database }}"
     state: absent
 
+- name: Delete the database's upgrade mark
+  ansible.builtin.file:
+    path: "{{ odoo_instance_upgrade_marks }}/{{ odoo_instance_drop_database }}.json"
+    state: absent
+
 - name: Note what the removal kept
   ansible.builtin.set_fact:
     odoo_instance_dropped:

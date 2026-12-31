@@ -140,7 +140,7 @@ Creating an instance creates a ready database, as Odoo's own database manager do
 2. Odoo installs only `base` (and the modules `base` installs on its own), with demo data only when asked, and the instance's language when it is not `en_US`.
 3. The `admin` user gets that language and the password the api generated; the main company gets the instance's country, if any, and that country's currency.
 
-Updates never install modules: users install them from Odoo's Apps. An update upgrades only the modules it is asked to, or all of them. A repository detached from the instance leaves its modules installed: users uninstall them in Odoo first.
+Updates never install modules: users install them from Odoo's Apps. An update upgrades only the modules it is asked to, all of them, or (Nayaka fork) the installed ones its commits changed. A repository detached from the instance leaves its modules installed: users uninstall them in Odoo first.
 
 ## Copying an instance
 
@@ -158,13 +158,17 @@ An instance may keep the names its databases had elsewhere, and serve more than 
 - **The list:** the api's, passed to every instance playbook as `zill_databases`: the instance's own database first, in place of `zill_<id>`, then the extra databases served beside it. Without it, `zill_<id>` alone, as upstream.
 - **Names:** a letter or `_`, then up to 39 letters (either case), digits or `_`; never ending in `_restore` or `_old`, never holding `_removed_`, never `postgres`, `template0` or `template1`, and a `zill_` name only `zill_<id>` or `zill_<id>_…`. Each database is owned by the instance's role `zill_<id>`, with its files in `data/filestore/<name>/`. A listed database another role owns fails every run, before anything changes.
 - **Adding one** (`instance_database`) never replaces a database or a filestore of that name: it fails first. If making it fails, what the run made is dropped. A deploy whose list names an extra database the server lacks fails before it changes anything; a deploy that creates the instance's database creates it under the first name.
-- **odoo.conf:** `db_name` lists every database, the instance's own first, and `dbfilter` matches exactly those, so crons run in all of them and a deploy's module upgrades reach all of them, one database a run. With extra databases `list_db = True`, so the login page offers Odoo's database selector.
+- **odoo.conf:** `db_name` lists every database, the instance's own first, and `dbfilter` matches exactly those, so crons run in all of them and a deploy's module upgrades reach all of them, one database a run: the main one while Odoo is stopped, the others once it serves the main one. With extra databases `list_db = True`, so the login page offers Odoo's database selector.
 - **The site:** with extra databases Odoo's database manager stays shut: Nginx answers `403` for `/web/database/manager`, `create`, `duplicate`, `drop`, `backup`, `restore` and `change_password`. The selector and `/web/database/list` pass.
 - **Backups** hold the instance's own database as `database.dump` and `filestore.tar.gz`, whatever its name, and each extra one beside it under its full name: `database.<name>.dump` and `filestore.<name>.tar.gz`. A **restore** swaps in every listed extra database the backup holds in the same transaction as the instance's own; one the backup lacks stays as it is.
 - **Removing one** drops it with its files, or keeps the database as `<name>_removed_<yyyymmdd>`, owned by postgres and closed to every other role, and its files in `/opt/zill/removed/<id>-<name>-<yyyymmdd>/filestore`. The kept database's tables stay the role's until the instance is removed: `REASSIGN OWNED` from inside it would hand the instance's other databases to postgres too.
 - **Removing the instance** drops them all, or with `zill_keep_database` keeps each as `<name>_removed_<yyyymmdd>`, owned by postgres; what the role still owns in databases kept earlier goes to postgres first.
 - **Copying an instance** copies the source's own database, whatever its name, into the target's own: the target's extra databases stay as they are.
 - **Sizes:** the daily reading counts every database the instance's role owns and its whole `data/filestore/`.
+
+### Upgrade marks (Nayaka fork)
+
+`data/upgraded/<database>.json`, owned by the instance's user: `{"<repository id>": "<commit>"}`, the commits a database's modules were last upgraded at, by an update with `zill_upgrade` `changed` or `all`. An update with `changed` upgrades the installed modules the commits changed since. Creating, copying or uploading a database, removing one, and restoring a backup over one delete its mark; without one, the next `changed` update compares with the commits checked out before it.
 
 ## Odoo source repository (Nayaka fork)
 

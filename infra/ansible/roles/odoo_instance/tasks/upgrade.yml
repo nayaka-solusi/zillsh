@@ -1,0 +1,76 @@
+# zill_upgrade, while the instance is stopped (Nayaka fork): notes the modules to upgrade
+# in each database (odoo_instance_upgrades: database → modules, ['all'] for -u all),
+# then upgrades the main database's. The other databases follow once Odoo serves the
+# main one again (upgrade_others.yml). Module names are plain identifiers (the playbook
+# and changed_modules.py check them), so they may go into SQL.
+
+- name: Find which of the modules to upgrade are installed
+  when: zill_upgrade is not string and zill_upgrade | length > 0
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.command:
+    argv:
+      - psql
+      - --dbname={{ item }}
+      - -tAc
+      - >-
+        SELECT name FROM ir_module_module WHERE state IN ('installed', 'to upgrade')
+        AND name IN ('{{ zill_upgrade | join("', '") }}')
+  loop: "{{ odoo_instance_all_databases }}"
+  register: odoo_instance_installed
+  changed_when: false
+
+# Each database from the commits of its last upgrade: see changed_modules.py.
+- name: Find the installed modules the new commits changed
+  when: zill_upgrade == 'changed'
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.script:
+    cmd: changed_modules.py {{ odoo_instance_changed_spec | to_json | quote }}
+    executable: python3
+  vars:
+    odoo_instance_changed_spec:
+      checkouts: "{{ odoo_instance_home }}/repos"
+      repositories: "{{ odoo_instance_targets | default({}) }}"
+      databases: "{{ odoo_instance_all_databases }}"
+      marks: "{{ odoo_instance_upgrade_marks }}"
+  register: odoo_instance_changed
+  changed_when: false
+
+- name: Note the modules to upgrade in each database
+  ansible.builtin.set_fact:
+    odoo_instance_upgrades: >-
+      {{ (odoo_instance_changed.stdout | from_json) if zill_upgrade == 'changed'
+         else dict(odoo_instance_all_databases
+                   | zip(odoo_instance_installed.results | map(attribute='stdout_lines')
+                         | map('intersect', zill_upgrade | unique) | list))
+           if zill_upgrade is not string and zill_upgrade | length > 0
+         else dict(odoo_instance_all_databases
+                   | zip([['all'] if zill_upgrade == 'all' else []] * (odoo_instance_all_databases | length))) }}
+    odoo_instance_skipped_upgrades: >-
+      {{ [] if zill_upgrade is string
+         else zill_upgrade | unique | reject('in', odoo_instance_installed.results | default([])
+                                                  | map(attribute='stdout_lines') | flatten | unique | list) | list }}
+
+- name: Upgrade the main database's modules (takes a while)
+  when: odoo_instance_upgrades[odoo_instance_database] | length > 0
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.command:
+    argv: "{{ odoo_instance_odoo + ['--database=' ~ odoo_instance_database, '--update=' ~ odoo_instance_upgrades[odoo_instance_database] | join(',')] }}"
+    chdir: "{{ odoo_instance_home }}"
+  changed_when: true
+
+- name: Note the main database is upgraded at these commits
+  when: zill_upgrade in ['changed', 'all']
+  ansible.builtin.include_tasks: upgrade_mark.yml
+  vars:
+    odoo_instance_marked: ["{{ odoo_instance_database }}"]
+
+- name: Note how the main database's upgrade went
+  ansible.builtin.set_fact:
+    odoo_instance_database_upgrades:
+      - database: "{{ odoo_instance_database }}"
+        modules: "{{ odoo_instance_upgrades[odoo_instance_database] }}"
+        outcome: "{{ 'upgraded' if odoo_instance_upgrades[odoo_instance_database] | length > 0 else 'none' }}"
+        error: ""

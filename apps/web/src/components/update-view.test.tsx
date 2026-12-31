@@ -27,6 +27,7 @@ const update = (fields: Partial<Update>): Update => ({
   ],
   duplicates: [],
   skippedUpgrades: [],
+  databaseUpgrades: [],
   status: "queued",
   runId: "run1",
   createdAt: "2026-12-10T10:00:00Z",
@@ -102,4 +103,29 @@ test("while the update runs it asks every second, appends only new lines, and st
   get.mockClear();
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(get).not.toHaveBeenCalled();
+});
+
+test("shows each database's upgrade, and the error of one that failed after Odoo started", () => {
+  render(
+    <UpdateView
+      teamId="t1"
+      initialUpdate={update({
+        status: "success",
+        upgrade: "changed",
+        startedAt: "2026-12-10T10:00:05Z",
+        finishedAt: "2026-12-10T10:01:15Z",
+        databaseUpgrades: [
+          { database: "jt_erp_pre_golive", modules: ["sale_custom"], outcome: "upgraded", error: "" },
+          { database: "jt_erp_TRAINING", modules: ["sale_custom"], outcome: "failed", error: "psycopg2.errors.LockNotAvailable" },
+          { database: "jt_erp_demo", modules: [], outcome: "none", error: "" },
+        ],
+      })}
+    />,
+  );
+  const list = screen.getByRole("list", { name: "Database upgrades" });
+  expect(list.textContent).toContain("jt_erp_pre_golive: upgraded sale_custom");
+  expect(list.textContent).toContain("jt_erp_TRAINING: upgrading failed sale_custom");
+  expect(list.textContent).toContain("psycopg2.errors.LockNotAvailable");
+  expect(list.textContent).toContain("jt_erp_demo: nothing to upgrade");
+  expect(screen.getByRole("region", { name: "Update" }).textContent).toContain("UpgradeChanged modules");
 });

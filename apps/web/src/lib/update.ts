@@ -16,6 +16,7 @@ export const triggerWords: Record<Update["trigger"], string> = {
 /** The module upgrade an update runs. */
 export function upgradeWords(upgrade: Update["upgrade"]): string {
   if (upgrade === "none") return "None";
+  if (upgrade === "changed") return "Changed modules";
   if (upgrade === "all") return "All modules";
   return upgrade.join(", ");
 }

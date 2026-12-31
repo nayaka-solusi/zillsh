@@ -8537,6 +8537,44 @@
           "repositories"
         ]
       },
+      "DatabaseUpgradeDto": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "example": "zill_k3x9m2pa"
+          },
+          "modules": {
+            "example": [
+              "sale_custom"
+            ],
+            "description": "Those it upgraded or tried to; [\"all\"] for all",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "upgraded",
+              "failed",
+              "none"
+            ],
+            "description": "none: it had nothing to upgrade"
+          },
+          "error": {
+            "type": "string",
+            "description": "Odoo's last lines when it failed, else empty"
+          }
+        },
+        "required": [
+          "database",
+          "modules",
+          "outcome",
+          "error"
+        ]
+      },
       "UpdateDto": {
         "type": "object",
         "properties": {
@@ -8566,6 +8604,7 @@
                 "type": "string",
                 "enum": [
                   "none",
+                  "changed",
                   "all"
                 ]
               },
@@ -8616,6 +8655,13 @@
               "type": "string"
             }
           },
+          "databaseUpgrades": {
+            "description": "Nayaka fork: each database's upgrade, main first; the others run once Odoo serves the main one, and one failing does not fail the update",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseUpgradeDto"
+            }
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -8661,6 +8707,7 @@
           "repositories",
           "duplicates",
           "skippedUpgrades",
+          "databaseUpgrades",
           "status",
           "runId",
           "createdAt",
@@ -9490,6 +9537,7 @@
                 "type": "string",
                 "enum": [
                   "none",
+                  "changed",
                   "all"
                 ]
               },
@@ -9538,6 +9586,13 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "databaseUpgrades": {
+            "description": "Nayaka fork: each database's upgrade, main first; the others run once Odoo serves the main one, and one failing does not fail the update",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseUpgradeDto"
             }
           },
           "status": {
@@ -9593,6 +9648,7 @@
           "repositories",
           "duplicates",
           "skippedUpgrades",
+          "databaseUpgrades",
           "status",
           "runId",
           "createdAt",
@@ -9612,6 +9668,7 @@
                 "type": "string",
                 "enum": [
                   "none",
+                  "changed",
                   "all"
                 ]
               },
@@ -9626,8 +9683,8 @@
             "example": [
               "sale_custom"
             ],
-            "default": "none",
-            "description": "none restarts only, all upgrades every module, a list upgrades those modules that are installed"
+            "default": "changed",
+            "description": "none restarts only, changed upgrades the installed modules the new commits changed (per database, since its last upgrade), all upgrades every module, a list upgrades those modules that are installed"
           }
         }
       },
@@ -9686,6 +9743,7 @@
                 "type": "string",
                 "enum": [
                   "none",
+                  "changed",
                   "all"
                 ]
               },

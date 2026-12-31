@@ -2105,6 +2105,24 @@ export interface components {
             /** @description The repositories that hold it, in addons path order: the first one’s copy is the one Odoo loads */
             repositories: string[];
         };
+        DatabaseUpgradeDto: {
+            /** @example zill_k3x9m2pa */
+            database: string;
+            /**
+             * @description Those it upgraded or tried to; ["all"] for all
+             * @example [
+             *       "sale_custom"
+             *     ]
+             */
+            modules: string[];
+            /**
+             * @description none: it had nothing to upgrade
+             * @enum {string}
+             */
+            outcome: "upgraded" | "failed" | "none";
+            /** @description Odoo's last lines when it failed, else empty */
+            error: string;
+        };
         UpdateDto: {
             /** Format: uuid */
             id: string;
@@ -2117,7 +2135,7 @@ export interface components {
              *       "sale_custom"
              *     ]
              */
-            upgrade: ("none" | "all") | string[];
+            upgrade: ("none" | "changed" | "all") | string[];
             /**
              * @description What it does to the database: create it (only base), keep it, or copy another instance's
              * @enum {string}
@@ -2131,6 +2149,8 @@ export interface components {
             duplicates: components["schemas"]["DuplicateDto"][];
             /** @description Modules of the upgrade list that are not installed */
             skippedUpgrades: string[];
+            /** @description Nayaka fork: each database's upgrade, main first; the others run once Odoo serves the main one, and one failing does not fail the update */
+            databaseUpgrades: components["schemas"]["DatabaseUpgradeDto"][];
             /**
              * @description Its run's status
              * @enum {string}
@@ -2498,7 +2518,7 @@ export interface components {
              *       "sale_custom"
              *     ]
              */
-            upgrade: ("none" | "all") | string[];
+            upgrade: ("none" | "changed" | "all") | string[];
             /**
              * @description What it does to the database: create it (only base), keep it, or copy another instance's
              * @enum {string}
@@ -2512,6 +2532,8 @@ export interface components {
             duplicates: components["schemas"]["DuplicateDto"][];
             /** @description Modules of the upgrade list that are not installed */
             skippedUpgrades: string[];
+            /** @description Nayaka fork: each database's upgrade, main first; the others run once Odoo serves the main one, and one failing does not fail the update */
+            databaseUpgrades: components["schemas"]["DatabaseUpgradeDto"][];
             /**
              * @description Its run's status
              * @enum {string}
@@ -2537,13 +2559,13 @@ export interface components {
         };
         UpdateNowDto: {
             /**
-             * @description none restarts only, all upgrades every module, a list upgrades those modules that are installed
-             * @default none
+             * @description none restarts only, changed upgrades the installed modules the new commits changed (per database, since its last upgrade), all upgrades every module, a list upgrades those modules that are installed
+             * @default changed
              * @example [
              *       "sale_custom"
              *     ]
              */
-            upgrade: ("none" | "all") | string[];
+            upgrade: ("none" | "changed" | "all") | string[];
         };
         QueuedUpdateDto: {
             update: components["schemas"]["UpdateDto"];
@@ -2576,7 +2598,7 @@ export interface components {
              *       "sale_custom"
              *     ]
              */
-            upgrade: ("none" | "all") | string[];
+            upgrade: ("none" | "changed" | "all") | string[];
         };
         PendingVersionDto: {
             /** Format: uuid */

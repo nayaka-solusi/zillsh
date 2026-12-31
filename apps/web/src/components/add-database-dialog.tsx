@@ -43,20 +43,24 @@ export function nameProblem(prefix: string, name: string): string | undefined {
 }
 
 /**
- * Adds a database to an instance: created empty, copied from another ready
- * database on the same server at the same Odoo version, or uploaded as a dump.
- * The form is mounted only while open, so each opening starts afresh.
+ * Adds a database to an instance: created empty, copied from a ready database
+ * of this instance or another on the same server at the same Odoo version, or
+ * uploaded as a dump. With `duplicate`, it opens on Copy with that database of
+ * this instance chosen. The form is mounted only while open, so each opening
+ * starts afresh.
  */
 export function AddDatabaseDialog({
   teamId,
   instance,
   prefix,
+  duplicate,
   open,
   onOpenChange,
 }: {
   teamId: string;
   instance: Target;
   prefix: string;
+  duplicate?: Database;
   open: boolean;
   onOpenChange(open: boolean): void;
 }) {
@@ -64,7 +68,13 @@ export function AddDatabaseDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg" showCloseButton={false}>
         {open && (
-          <AddForm teamId={teamId} instance={instance} prefix={prefix} onClose={() => onOpenChange(false)} />
+          <AddForm
+            teamId={teamId}
+            instance={instance}
+            prefix={prefix}
+            duplicate={duplicate}
+            onClose={() => onOpenChange(false)}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -75,11 +85,13 @@ function AddForm({
   teamId,
   instance,
   prefix,
+  duplicate,
   onClose,
 }: {
   teamId: string;
   instance: Target;
   prefix: string;
+  duplicate?: Database;
   onClose(): void;
 }) {
   const router = useRouter();
@@ -90,7 +102,7 @@ function AddForm({
   }
 
   return (
-    <Tabs defaultValue="empty" className="grid gap-4">
+    <Tabs defaultValue={duplicate ? "copy" : "empty"} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>Add a database</DialogTitle>
         <DialogDescription>
@@ -119,6 +131,7 @@ function AddForm({
           teamId={teamId}
           instance={instance}
           prefix={prefix}
+          duplicate={duplicate}
           onDone={(data) => {
             router.refresh();
             setAdded(data);
@@ -286,10 +299,17 @@ function EmptyForm({ teamId, instance, prefix, onDone, onClose }: FormProps) {
   );
 }
 
-function CopyForm({ teamId, instance, prefix, onDone, onClose }: FormProps) {
+/** A name for a duplicate of `database`: its own after the prefix, then _copy, when that fits. */
+export function duplicateName(prefix: string, database: string): string {
+  const own = database.startsWith(`${prefix}_`) ? database.slice(prefix.length + 1) : database;
+  const name = `${own}_copy`;
+  return nameProblem(prefix, name) ? "" : name;
+}
+
+function CopyForm({ teamId, instance, prefix, duplicate, onDone, onClose }: FormProps & { duplicate?: Database }) {
   const id = useId();
   const hydrated = useHydrated();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => (duplicate ? duplicateName(prefix, duplicate.name) : ""));
   const [sources, setSources] = useState<Source[] | "error">();
   const [from, setFrom] = useState("");
   const [databases, setDatabases] = useState<Database[] | "error">();
@@ -305,9 +325,10 @@ function CopyForm({ teamId, instance, prefix, onDone, onClose }: FormProps) {
       .then(({ data }) => {
         if (stopped) return;
         if (!data) return setSources("error");
+        // This instance first: a copy of one of its own databases is a duplicate.
         const same = data
-          .filter((other) => other.id !== instance.id)
           .filter((other) => other.serverId === instance.serverId && other.odooVersion === instance.odooVersion)
+          .sort((a, b) => Number(b.id === instance.id) - Number(a.id === instance.id))
           .map(({ id, name, hostname }) => ({ id, name, hostname }));
         setSources(same);
         setFrom(same[0]?.id ?? "");
@@ -330,13 +351,14 @@ function CopyForm({ teamId, instance, prefix, onDone, onClose }: FormProps) {
         if (!data) return setDatabases("error");
         const ready = data.databases.filter((item) => item.status === "ready");
         setDatabases(ready);
-        setDatabase(ready[0]?.id ?? "");
+        const chosen = from === instance.id && duplicate && ready.find((item) => item.id === duplicate.id);
+        setDatabase(chosen ? chosen.id : (ready[0]?.id ?? ""));
       })
       .catch(() => !stopped && setDatabases("error"));
     return () => {
       stopped = true;
     };
-  }, [teamId, from]);
+  }, [teamId, from, instance.id, duplicate]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -369,13 +391,6 @@ function CopyForm({ teamId, instance, prefix, onDone, onClose }: FormProps) {
       </p>
     );
   }
-  if (sources.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No other instance on {instance.serverId} runs this Odoo version, so there is nothing to copy from.
-      </p>
-    );
-  }
 
   return (
     <form method="post" onSubmit={onSubmit} className="grid gap-4">
@@ -392,11 +407,11 @@ function CopyForm({ teamId, instance, prefix, onDone, onClose }: FormProps) {
         >
           {sources.map((other) => (
             <NativeSelectOption key={other.id} value={other.id}>
-              {other.name} ({other.hostname})
+              {other.name} ({other.id === instance.id ? "this instance" : other.hostname})
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <FieldDescription>Instances on the same server at the same Odoo version.</FieldDescription>
+        <FieldDescription>This instance, or another on the same server at the same Odoo version.</FieldDescription>
       </Field>
       <Field>
         <FieldLabel htmlFor={`${id}-database`}>Database</FieldLabel>
@@ -448,7 +463,7 @@ function CopyForm({ teamId, instance, prefix, onDone, onClose }: FormProps) {
   );
 }
 
-const formats = [
+export const formats = [
   { value: "odoo_zip", label: "Odoo backup (.zip)" },
   { value: "pg_dump", label: "PostgreSQL dump, with an optional filestore" },
 ] as const;
@@ -584,6 +599,6 @@ function UploadForm({ teamId, instance, prefix, onDone, onClose }: FormProps) {
   );
 }
 
-function megabytes(bytes: number): string {
+export function megabytes(bytes: number): string {
   return (bytes / 1024 / 1024).toFixed(1);
 }

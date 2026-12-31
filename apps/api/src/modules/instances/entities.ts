@@ -585,16 +585,23 @@ export const DATABASE_OPERATIONS = [
   'upload',
   'remove',
   'main',
+  'restore',
 ] as const;
 export type DatabaseOperation = (typeof DATABASE_OPERATIONS)[number];
 
 /**
  * `creating` while it is added (the row goes if that fails), `ready` once Odoo
  * serves it, `removing` while it is removed (the row goes when that succeeds,
- * and it is `ready` again if that fails). The outcome of the latest change is
- * its run's: the instance's databasesRunId.
+ * and it is `ready` again if that fails), `restoring` while an upload replaces
+ * it (`ready` again either way; Odoo serves it meanwhile). The outcome of the
+ * latest change is its run's: the instance's databasesRunId.
  */
-export const DATABASE_STATUSES = ['creating', 'ready', 'removing'] as const;
+export const DATABASE_STATUSES = [
+  'creating',
+  'ready',
+  'removing',
+  'restoring',
+] as const;
 export type DatabaseStatus = (typeof DATABASE_STATUSES)[number];
 
 /** Upload formats: Odoo's own backup, or a pg_dump custom-format archive. */

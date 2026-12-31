@@ -29,7 +29,7 @@ export function uploadForm<T>(
   xhr.onload = () => {
     if (cancelled) return resolve({ status: "cancelled" });
     const json = parse(xhr.responseText);
-    if (xhr.status === 201 || xhr.status === 200) return resolve({ status: "done", data: json as T });
+    if (xhr.status >= 200 && xhr.status < 300) return resolve({ status: "done", data: json as T });
     resolve({ status: "failed", message: apiErrorMessage(json) });
   };
   xhr.send(body);

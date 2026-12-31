@@ -288,6 +288,7 @@ export const statusWords = {
     creating: "Creating",
     ready: "Ready",
     removing: "Removing",
+    restoring: "Restoring",
   } satisfies Record<Schemas["InstanceDatabaseDto"]["status"], string>,
 };
 

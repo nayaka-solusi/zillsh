@@ -93,7 +93,7 @@ export class StaleRuns implements OnApplicationBootstrap {
       );
       // Nayaka fork: a database whose run ended without it, as a failed run
       // leaves it: one being added goes, with its upload's files; one being
-      // removed is ready again.
+      // removed or restored is ready again, a restore's upload deleted.
       const [gone]: [{ options: DatabaseOptions }[], number] =
         await manager.query(
           `DELETE FROM instance_databases d USING instances i, runs r
@@ -101,13 +101,15 @@ export class StaleRuns implements OnApplicationBootstrap {
              AND d.status = 'creating' AND r.status IN ('success', 'failed')
            RETURNING d.options`,
         );
-      await manager.query(
-        `UPDATE instance_databases d SET status = 'ready' FROM instances i, runs r
-         WHERE i.id = d.instance_id AND r.id = i.databases_run_id
-           AND d.status = 'removing' AND r.status IN ('success', 'failed')`,
-      );
+      const [back]: [{ options: DatabaseOptions }[], number] =
+        await manager.query(
+          `UPDATE instance_databases d SET status = 'ready' FROM instances i, runs r
+           WHERE i.id = d.instance_id AND r.id = i.databases_run_id
+             AND d.status IN ('removing', 'restoring') AND r.status IN ('success', 'failed')
+           RETURNING d.options`,
+        );
       await Promise.all(
-        gone
+        [...gone, ...back]
           .flatMap(({ options }) => [
             options.uploadDump,
             options.uploadFilestore,

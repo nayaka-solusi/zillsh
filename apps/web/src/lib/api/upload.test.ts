@@ -73,3 +73,13 @@ test("a network failure says the dashboard cannot be reached", async () => {
   FakeXhr.last.onerror?.();
   await expect(outcome).resolves.toEqual({ status: "failed", message: "The dashboard cannot be reached. Try again." });
 });
+
+test("a 202, as a restore answers, is done too", async () => {
+  vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  const { outcome } = uploadForm<{ runId: string }>("/api/restore", new FormData(), { "x-zill-upload": "1" }, () => {});
+  const xhr = FakeXhr.last;
+  xhr.status = 202;
+  xhr.responseText = JSON.stringify({ runId: "run-2" });
+  xhr.onload?.();
+  await expect(outcome).resolves.toEqual({ status: "done", data: { runId: "run-2" } });
+});

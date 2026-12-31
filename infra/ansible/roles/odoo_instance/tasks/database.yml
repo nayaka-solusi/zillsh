@@ -1,4 +1,4 @@
-# Adds, removes or makes main one of an instance's databases (Nayaka fork,
+# Adds, removes, makes main or restores one of an instance's databases (Nayaka fork,
 # server-layout.md, Databases), for instance_database. zill_databases is the list
 # after the action, so the instance's odoo.conf and site follow it: a database to add
 # is made first, then Odoo restarts serving it; a database to remove is no longer
@@ -7,6 +7,12 @@
 # A database to add never replaces one: the action stops before anything changes if
 # the server already has a database or a filestore of that name. If making it fails,
 # what this run made of it is dropped.
+#
+# A restore replaces a database with an upload, as Odoo's database manager would after
+# a drop: the upload is restored beside it as <name>_restore while Odoo still serves the
+# old one, then Odoo stops, the old database is kept or dropped as a removal does, the
+# restored one takes its name, and Odoo starts again. If restoring fails, nothing of
+# the old database changed.
 
 - name: Prepare Postgres's home for Zillsh's tasks
   ansible.builtin.file:
@@ -28,11 +34,13 @@
     that: >-
       (zill_database_name not in odoo_instance_all_databases) if zill_database_action == 'remove'
       else (zill_database_name == odoo_instance_database) if zill_database_action == 'main'
+      else (zill_database_name in odoo_instance_all_databases) if zill_database_action == 'restore'
       else (zill_database_name in odoo_instance_extra_databases)
     # .get, not [ ]: Jinja reads a missing key as the attribute, and dicts have .copy.
     fail_msg: >-
       {{ {'remove': 'zill_databases must leave out the database to remove, ' ~ zill_database_name ~ '.',
-          'main': 'zill_databases must list ' ~ zill_database_name ~ ' first, to make it the main database.'}
+          'main': 'zill_databases must list ' ~ zill_database_name ~ ' first, to make it the main database.',
+          'restore': 'zill_databases must list ' ~ zill_database_name ~ ', the database to restore.'}
          .get(zill_database_action, 'zill_databases must list ' ~ zill_database_name ~ ' after the main database, to add it.') }}
     quiet: true
 
@@ -110,12 +118,89 @@
           ansible.builtin.fail:
             msg: "{{ ansible_failed_result.msg | default('The database could not be made.') }}"
 
-- name: Check the database to remove is the instance's own
-  when: zill_database_action == 'remove'
+- name: Check the database to remove or restore is the instance's own
+  when: zill_database_action in ['remove', 'restore']
   ansible.builtin.assert:
     that: odoo_instance_database_owner.stdout in ['', odoo_instance_user]
     fail_msg: Database {{ zill_database_name }} belongs to {{ odoo_instance_database_owner.stdout }}, not to this instance.
     quiet: true
+
+- name: Replace the database with the upload
+  when: zill_database_action == 'restore'
+  vars:
+    odoo_instance_new_database: "{{ zill_database_name }}_restore"
+  block:
+    - name: Check the database to restore exists
+      ansible.builtin.assert:
+        that: odoo_instance_database_owner.stdout == odoo_instance_user
+        fail_msg: This server has no database {{ zill_database_name }} of this instance to restore.
+        quiet: true
+
+    - name: Restore the upload beside the database
+      block:
+        - name: Create a database for the upload, empty
+          ansible.builtin.include_tasks: new_database.yml
+
+        - name: Restore the uploaded backup into it
+          ansible.builtin.include_tasks: upload.yml
+      rescue:
+        - name: Drop what this run restored
+          become: true
+          become_user: postgres
+          ansible.builtin.command:
+            argv: [psql, -v, ON_ERROR_STOP=1, -c, "DROP DATABASE IF EXISTS \"{{ odoo_instance_new_database }}\" WITH (FORCE)"]
+          changed_when: true
+
+        - name: Remove the files this run restored
+          ansible.builtin.file:
+            path: "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
+            state: absent
+
+        - name: Report why the upload could not be restored
+          ansible.builtin.fail:
+            msg: >-
+              {{ ansible_failed_result.msg | default('The upload could not be restored.') }}
+              Database {{ zill_database_name }} is as it was.
+
+    - name: Look for the restored files
+      ansible.builtin.stat:
+        path: "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
+        follow: false
+      register: odoo_instance_restored_files
+
+    # No worker may hold the old database, nor a registry of it, past the swap.
+    - name: Stop Odoo for the swap
+      ansible.builtin.systemd_service:
+        name: "{{ odoo_instance_unit }}"
+        state: stopped
+
+    - name: Keep or drop the database it replaces
+      ansible.builtin.include_tasks: drop_database.yml
+      vars:
+        odoo_instance_drop_database: "{{ zill_database_name }}"
+
+    - name: Give the restored database its name
+      become: true
+      become_user: postgres
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -v
+          - ON_ERROR_STOP=1
+          - -c
+          - ALTER DATABASE "{{ odoo_instance_new_database }}" RENAME TO "{{ zill_database_name }}"
+      changed_when: true
+
+    - name: Give the restored files the database's name
+      when: odoo_instance_restored_files.stat.exists
+      ansible.builtin.command:
+        argv:
+          - mv
+          - -T
+          - --
+          - "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
+          - "{{ odoo_instance_home }}/data/filestore/{{ zill_database_name }}"
+      changed_when: true
 
 # odoo.conf, the site and a restart, with zill_databases as it is now.
 - name: Configure the instance with its databases

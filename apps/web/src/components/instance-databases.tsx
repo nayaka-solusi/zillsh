@@ -17,6 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RestoreDatabaseDialog } from "@/components/restore-database-dialog";
 import { useApiCall } from "@/hooks/use-api-call";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useRunLog } from "@/hooks/use-run-log";
@@ -36,10 +37,22 @@ const firstLine = (text: string | null | undefined) =>
 
 export const runActive = (run: Run) => run?.status === "queued" || run?.status === "running";
 
+/** Starts the browser's download of a file the API streams as an attachment; the page stays. */
+function download(href: string) {
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = "";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 /**
- * An instance's Databases tab: the databases it serves, main first. Each ready,
- * non-main database can become the main one or be removed. Owners and admins
- * add databases and change the prefix their names start with; developers read.
+ * An instance's Databases tab, in place of Odoo's database manager: the
+ * databases it serves, main first. Each ready database can be downloaded as a
+ * backup, duplicated or restored from an upload; a non-main one can become the
+ * main one or be removed. Owners and admins do all that, add databases and
+ * change the prefix their names start with; developers read.
  */
 export function InstanceDatabases({
   teamId,
@@ -69,6 +82,8 @@ export function InstanceDatabases({
   const hydrated = useHydrated();
   const change = useApiCall();
   const [adding, setAdding] = useState(false);
+  const [duplicating, setDuplicating] = useState<Database>();
+  const [restoring, setRestoring] = useState<Database | null>(null);
   const [removing, setRemoving] = useState<Database | null>(null);
   const [keep, setKeep] = useState(true);
   const [logOpen, setLogOpen] = useState(false);
@@ -123,8 +138,24 @@ export function InstanceDatabases({
   ];
 
   function menu(database: Database): MenuItem[] {
-    if (!canChange || database.main || database.status !== "ready") return [];
+    if (!canChange || database.status !== "ready") return [];
+    const backup = `/api/teams/${encodeURIComponent(teamId)}/instances/${encodeURIComponent(instance.id)}/databases/${encodeURIComponent(database.id)}/backup`;
+    const items: MenuItem[] = [
+      { label: "Download backup (.zip)", disabled: !hydrated, onClick: () => download(`${backup}?format=zip`) },
+      { label: "Download PostgreSQL dump", disabled: !hydrated, onClick: () => download(`${backup}?format=dump`) },
+      {
+        label: "Duplicate…",
+        disabled: locked,
+        onClick: () => {
+          setDuplicating(database);
+          setAdding(true);
+        },
+      },
+      { label: "Restore…", disabled: locked, onClick: () => setRestoring(database) },
+    ];
+    if (database.main) return items;
     return [
+      ...items,
       { label: "Make main", disabled: locked, onClick: () => makeMain(database) },
       {
         label: "Remove",
@@ -158,7 +189,14 @@ export function InstanceDatabases({
           }
           action={
             canChange && (
-              <Button variant="outline" disabled={locked} onClick={() => setAdding(true)}>
+              <Button
+              variant="outline"
+              disabled={locked}
+              onClick={() => {
+                setDuplicating(undefined);
+                setAdding(true);
+              }}
+            >
                 Add database
               </Button>
             )
@@ -212,8 +250,19 @@ export function InstanceDatabases({
             teamId={teamId}
             instance={{ id: instance.id, serverId: instance.serverId, odooVersion: instance.odooVersion }}
             prefix={prefix}
+            duplicate={duplicating}
             open={adding}
             onOpenChange={setAdding}
+          />
+          <RestoreDatabaseDialog
+            teamId={teamId}
+            instanceId={instance.id}
+            database={restoring}
+            onOpenChange={(open) => !open && setRestoring(null)}
+            onQueued={(database) => {
+              setNotice(`${database.name} is being restored. Odoo restarts once it is.`);
+              router.refresh();
+            }}
           />
           <ConfirmDialog
             title={`Remove ${removing?.name ?? ""}?`}

@@ -1580,6 +1580,37 @@ export class DatabaseRunDto {
   runId: string;
 }
 
+/** The fields of a restore's form (Nayaka fork); the files come beside them. */
+export class RestoreDatabaseDto extends OmitType(UploadDatabaseDto, [
+  'name',
+] as const) {
+  @ApiPropertyOptional({
+    enum: ['true', 'false'],
+    default: 'true',
+    description:
+      'true: keep the database it replaces as <name>_removed_<yyyymmdd>, owned by postgres, and its files in /opt/zill/removed. false: drop both',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  keep?: 'true' | 'false';
+}
+
+/** Backup formats of a download, as Odoo's database manager makes them. */
+export const BACKUP_FORMATS = ['zip', 'dump'] as const;
+export type BackupFormat = (typeof BACKUP_FORMATS)[number];
+
+export class DatabaseBackupQuery {
+  @ApiPropertyOptional({
+    enum: BACKUP_FORMATS,
+    default: 'zip',
+    description:
+      "zip: Odoo's backup (dump.sql, filestore/, manifest.json), which Odoo and Upload restore. dump: a pg_dump custom-format archive, without the filestore",
+  })
+  @IsOptional()
+  @IsIn(BACKUP_FORMATS)
+  format?: BackupFormat;
+}
+
 export class RemoveDatabaseQuery {
   @ApiPropertyOptional({
     enum: ['true', 'false'],

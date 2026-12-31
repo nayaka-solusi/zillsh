@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Res,
   UploadedFiles,
   UseGuards,
   UseInterceptors,
@@ -26,8 +27,11 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiParam,
+  ApiProduces,
+  ApiServiceUnavailableResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { Upload, UPLOAD_HEADER } from '../auth/guards.js';
 import type { Membership } from '../teams/entities.js';
 import {
@@ -38,22 +42,26 @@ import {
 import { DatabasesService, type UploadedFile } from './databases.service.js';
 import {
   AddedDatabaseDto,
+  DatabaseBackupQuery,
   DatabaseRunDto,
   DatabasesDto,
   InstanceConflictDto,
   NewDatabaseDto,
   RemoveDatabaseQuery,
+  RestoreDatabaseDto,
   UploadDatabaseDto,
 } from './dto.js';
 import { rolesFor } from './permissions.js';
+import { RemoveUploadsOnError } from './upload-cleanup.js';
 
 const BUSY =
   "code busy: something runs on the instance. no_database: no update has created its database yet. stopped: it is stopped, start it first. removing: it is being removed. server_not_ready: its server is new. Without code: the name is taken, or the database isn't ready";
 
 /**
  * An instance's databases (Nayaka fork, server-layout.md, Databases): the
- * main one and those served beside it, each added, removed or made main by an
- * instance_database run that restarts Odoo.
+ * main one and those served beside it, each added, removed, made main or
+ * restored by an instance_database run that restarts Odoo, and downloaded as
+ * Odoo's database manager backs them up.
  */
 @ApiTags('instances')
 @ApiCookieAuth()
@@ -109,6 +117,7 @@ export class DatabasesController {
       { name: 'dump', maxCount: 1 },
       { name: 'filestore', maxCount: 1 },
     ]),
+    RemoveUploadsOnError,
   )
   @ApiConsumes('multipart/form-data')
   @ApiHeader({
@@ -151,6 +160,98 @@ export class DatabasesController {
     return this.databases.upload(
       me.teamId,
       instanceId,
+      body,
+      { dump: files.dump?.[0], filestore: files.filestore?.[0] },
+      me.userId,
+    );
+  }
+
+  @Get(':databaseId/backup')
+  @TeamRoles(...rolesFor('change'))
+  @ApiProduces('application/zip', 'application/octet-stream')
+  @ApiOkResponse({
+    description:
+      'The backup, streamed from the server while it is made (Content-Disposition: attachment; filename="<database>-<UTC time>.<zip|dump>"). A failure after the first byte cuts the download',
+  })
+  @ApiConflictResponse({
+    type: InstanceConflictDto,
+    description:
+      'code removing: the instance is being removed. Without code: the database is not ready, or the server has no trusted host key yet',
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'The server could not back it up; the message says why',
+  })
+  @ApiForbiddenResponse({ description: 'Developers' })
+  backup(
+    @CurrentMembership() me: Membership,
+    @Param('instanceId') instanceId: string,
+    @Param('databaseId', ParseUUIDPipe) databaseId: string,
+    @Query() query: DatabaseBackupQuery,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.databases.backup(
+      me.teamId,
+      instanceId,
+      databaseId,
+      query.format ?? 'zip',
+      res,
+    );
+  }
+
+  @Post(':databaseId/restore')
+  @HttpCode(202)
+  @Upload()
+  @TeamRoles(...rolesFor('change'))
+  @UseInterceptors(
+    FileFieldsInterceptor([
+      { name: 'dump', maxCount: 1 },
+      { name: 'filestore', maxCount: 1 },
+    ]),
+    RemoveUploadsOnError,
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiHeader({
+    name: UPLOAD_HEADER,
+    required: true,
+    description: 'Must be 1: a form another site posts cannot set it',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['format', 'dump'],
+      properties: {
+        format: { type: 'string', enum: ['odoo_zip', 'pg_dump'] },
+        neutralize: { type: 'string', enum: ['true', 'false'] },
+        keep: { type: 'string', enum: ['true', 'false'] },
+        dump: { type: 'string', format: 'binary' },
+        filestore: { type: 'string', format: 'binary' },
+      },
+    },
+    description:
+      'The fields of RestoreDatabaseDto, and the files as for an upload. At most ZILL_UPLOAD_MAX_MB each',
+  })
+  @ApiAcceptedResponse({
+    type: DatabaseRunDto,
+    description:
+      'Being restored by the queued instance_database run: the upload is restored beside it, then Odoo stops, the database it replaces is kept or dropped, the restored one takes its name, and Odoo starts. If the restore fails, the database is as it was. The run deletes the files',
+  })
+  @ApiBadRequestResponse({
+    description: 'A field breaks a rule, or dump is missing',
+  })
+  @ApiConflictResponse({ type: InstanceConflictDto, description: BUSY })
+  @ApiForbiddenResponse({ description: 'Developers' })
+  restore(
+    @CurrentMembership() me: Membership,
+    @Param('instanceId') instanceId: string,
+    @Param('databaseId', ParseUUIDPipe) databaseId: string,
+    @Body() body: RestoreDatabaseDto,
+    @UploadedFiles()
+    files: { dump?: UploadedFile[]; filestore?: UploadedFile[] } = {},
+  ): Promise<DatabaseRunDto> {
+    return this.databases.restore(
+      me.teamId,
+      instanceId,
+      databaseId,
       body,
       { dump: files.dump?.[0], filestore: files.filestore?.[0] },
       me.userId,

@@ -54,7 +54,7 @@ export interface DatabasesChange {
 }
 
 /**
- * The instance's `ready` databases as playbooks get them: the main one first,
+ * The instance's `ready` (and `restoring`) databases as playbooks get them: the main one first,
  * then the others in the order they were added. With a change, the list after
  * it: a database added comes last, one made main first.
  */
@@ -68,7 +68,8 @@ export async function databaseNames(
     order: { main: 'DESC', createdAt: 'ASC', name: 'ASC' },
   });
   const names = rows
-    .filter((row) => row.status === 'ready')
+    // A database being restored is still there, and still served.
+    .filter((row) => row.status === 'ready' || row.status === 'restoring')
     .map((row) => row.name)
     .filter((name) => name !== change.remove && name !== change.add);
   if (change.add) names.push(change.add);

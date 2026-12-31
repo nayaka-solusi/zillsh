@@ -20,12 +20,12 @@ import { PlaybookRuns } from './playbook-runs.js';
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 /**
- * instance.database (Nayaka fork): adds, removes or makes main one of an
- * instance's databases with instance_database, which starts from
- * instance_configure's variables and restarts Odoo with the new list. On
- * success the row becomes ready, goes, or becomes main; on failure an added
- * row goes and a removed one is ready again. An upload's files are deleted
- * either way; a create's admin password is cleared.
+ * instance.database (Nayaka fork): adds, removes, makes main or restores from
+ * an upload one of an instance's databases with instance_database, which
+ * starts from instance_configure's variables and restarts Odoo with the new
+ * list. On success the row becomes ready, goes, or becomes main; on failure an
+ * added row goes, and a removed or restored one is ready again. An upload's
+ * files are deleted either way; a create's admin password is cleared.
  */
 @Injectable()
 export class InstanceDatabaseRun {
@@ -90,7 +90,9 @@ export class InstanceDatabaseRun {
           ? { remove: row.name }
           : operation === 'main'
             ? { main: row.name }
-            : { add: row.name },
+            : operation === 'restore'
+              ? {} // where it is: a restore keeps its place
+              : { add: row.name },
       );
       const base = await this.configure.currentVars(instance, team);
       const outcome = await this.runs.execute(
@@ -117,13 +119,13 @@ export class InstanceDatabaseRun {
             zill_copy_from_database: options.copyFromDatabase,
             zill_neutralize: options.neutralize ?? true,
           }),
-          ...(operation === 'upload' && {
+          ...((operation === 'upload' || operation === 'restore') && {
             zill_upload_format: options.format,
             zill_upload_dump: options.uploadDump,
             zill_upload_filestore: options.uploadFilestore ?? '',
             zill_neutralize: options.neutralize ?? false,
           }),
-          ...(operation === 'remove' && {
+          ...((operation === 'remove' || operation === 'restore') && {
             zill_keep_database: options.keep ?? true,
           }),
         }),
@@ -162,7 +164,9 @@ export class InstanceDatabaseRun {
         instance,
         row,
         true,
-        operation === 'remove' ? outcome.result : null,
+        operation === 'remove' || operation === 'restore'
+          ? outcome.result
+          : null,
         claimed.actorId,
       );
     } finally {
@@ -184,11 +188,14 @@ export class InstanceDatabaseRun {
     await this.runs.finish(runId, { ok: false, unreachable: false });
   }
 
-  /** An added row goes; a removed one is ready again; a main one stays as it was. */
+  /**
+   * An added row goes; a removed or restored one is ready again; a main one
+   * stays as it was.
+   */
   private async failed(row: InstanceDatabase) {
     if (row.status === 'creating')
       await this.dataSource.manager.delete(InstanceDatabase, row.id);
-    else if (row.status === 'removing')
+    else if (row.status === 'removing' || row.status === 'restoring')
       await this.dataSource.manager.update(InstanceDatabase, row.id, {
         status: 'ready',
       });
@@ -207,14 +214,18 @@ export class InstanceDatabaseRun {
     const message = ok
       ? operation === 'remove'
         ? `Database ${row.name} removed from ${instance.name}${kept ? `; kept as ${kept}, owned by postgres` : ''}`
-        : operation === 'main'
-          ? `Database ${row.name} is now the main database of ${instance.name}`
-          : `Database ${row.name} added to ${instance.name}`
+        : operation === 'restore'
+          ? `Database ${row.name} of ${instance.name} restored from an upload${kept ? `; the one it replaced is kept as ${kept}, owned by postgres` : ''}`
+          : operation === 'main'
+            ? `Database ${row.name} is now the main database of ${instance.name}`
+            : `Database ${row.name} added to ${instance.name}`
       : operation === 'remove'
         ? `Removing database ${row.name} from ${instance.name} failed`
-        : operation === 'main'
-          ? `Making ${row.name} the main database of ${instance.name} failed`
-          : `Adding database ${row.name} to ${instance.name} failed`;
+        : operation === 'restore'
+          ? `Restoring database ${row.name} of ${instance.name} failed; it is as it was`
+          : operation === 'main'
+            ? `Making ${row.name} the main database of ${instance.name} failed`
+            : `Adding database ${row.name} to ${instance.name} failed`;
     await this.activity.changed(teamId, { kind: 'databases', id: instance.id });
     await this.activity.changed(teamId, { kind: 'instance', id: instance.id });
     await this.activity.record({

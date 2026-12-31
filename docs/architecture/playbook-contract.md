@@ -305,28 +305,29 @@ Result:
 
 ### `instance_database` (Nayaka fork)
 
-Adds, removes or makes main one of a deployed instance's databases, then applies its settings with the new list and restarts it, as `instance_configure` does.
+Adds, removes, makes main or restores from an upload one of a deployed instance's databases, then applies its settings with the new list and restarts it, as `instance_configure` does.
 
 Variables: `instance_configure`'s, with the instance's current values, and:
 
 | Variable | Example | Meaning |
 |---|---|---|
-| `zill_databases` | `["zill_k3x9m2pa", "zill_k3x9m2pa_uat"]` | Required: the list **after** the action. A database to add is listed after the first; one to remove is left out; one to make main is first |
-| `zill_database_action` | `create`, `copy`, `upload`, `remove` or `main` | |
+| `zill_databases` | `["zill_k3x9m2pa", "zill_k3x9m2pa_uat"]` | Required: the list **after** the action. A database to add is listed after the first; one to remove is left out; one to make main is first; one to restore stays where it is |
+| `zill_database_action` | `create`, `copy`, `upload`, `remove`, `main` or `restore` | |
 | `zill_database_name` | `zill_k3x9m2pa_uat` | The database the action is about |
 | `zill_language`, `zill_country`, `zill_demo`, `zill_admin_password` | | With `create`, as for `instance_deploy`'s `create` |
 | `zill_copy_from`, `zill_copy_from_database` | `k3x9m2pa`, `zill_k3x9m2pa` | With `copy`: the instance (this one or another on the server, with the same Odoo version) and its database to copy |
-| `zill_neutralize` | `true` | With `copy` and `upload`: run Odoo's `neutralize` and give the database its own secret and UUID. A copy always gets its own secret and UUID |
-| `zill_upload_format` | `odoo_zip` or `pg_dump` | With `upload`: an Odoo backup `.zip` (`dump.sql`, `filestore/`, `manifest.json`), or a `pg_dump` custom-format archive |
-| `zill_upload_dump`, `zill_upload_filestore` | `/tmp/zill-uploads/…/dump` | With `upload`: absolute paths **on the control side** of the uploaded file, and for `pg_dump` optionally of a `.tar.gz` of its filestore (`""` for none). The playbook copies them to the server |
-| `zill_keep_database` | `true` | With `remove`: keep the database as `<name>_removed_<yyyymmdd>` (or `-2`, …), owned by postgres, and its files in `/opt/zill/removed/<id>-<name>-<yyyymmdd>/filestore`. `false` drops both |
+| `zill_neutralize` | `true` | With `copy`, `upload` and `restore`: run Odoo's `neutralize` and give the database its own secret and UUID. A copy always gets its own secret and UUID |
+| `zill_upload_format` | `odoo_zip` or `pg_dump` | With `upload` and `restore`: an Odoo backup `.zip` (`dump.sql`, `filestore/`, `manifest.json`), or a `pg_dump` custom-format archive |
+| `zill_upload_dump`, `zill_upload_filestore` | `/tmp/zill-uploads/…/dump` | With `upload` and `restore`: absolute paths **on the control side** of the uploaded file, and for `pg_dump` optionally of a `.tar.gz` of its filestore (`""` for none). The playbook copies them to the server |
+| `zill_keep_database` | `true` | With `remove`, and with `restore` for the database it replaces: keep the database as `<name>_removed_<yyyymmdd>` (or `-2`, …), owned by postgres, and its files in `/opt/zill/removed/<id>-<name>-<yyyymmdd>/filestore`. `false` drops both |
 
 What it does:
 
 1. Checks the variables, the instance's deployment (as `instance_configure`) and the list, and that `zill_database_name` sits in it as the action needs. To add, the server must have no database and no filestore of that name: Zillsh never replaces one.
 2. **`create`** makes the database as `instance_deploy`'s `create` does. **`copy`** checks the source as `instance_deploy`'s `copy` does, then copies the database and its files, neutralized when `zill_neutralize`. **`upload`** copies the files into `data/.upload/` of the instance's home, creates the extensions the backup needs as postgres, restores it as the instance's role (an Odoo backup's `dump.sql` with `psql`, leaving out the lines about extensions; a `pg_dump` archive with `pg_restore --no-owner --no-privileges`), checks its `base` is of `zill_odoo_version` (and an Odoo backup's manifest), puts its filestore in place (a tar's own folder found inside it), neutralizes it when `zill_neutralize`, and deletes the upload from the server however it ends. If any of this fails, what the run made of the database and its files is dropped.
 3. Applies the settings and restarts Odoo as `instance_configure` does, so `odoo.conf` and the site follow `zill_databases`.
-4. **`remove`**, once Odoo no longer serves it: drops the database and its files, or keeps them (`zill_keep_database`). A database another role owns fails the run. The tables of a kept one stay the role's until `instance_remove`, which hands them to postgres.
+4. **`restore`**, before step 3: restores the upload as `upload` does into `<name>_restore`, while Odoo still serves the database; if that fails, it is dropped and the database is as it was. Then stops Odoo, drops or keeps the database (`zill_keep_database`, as `remove` does, its upgrade mark deleted), and renames `<name>_restore` and its files to the database's name. A database another role owns, or none of that name, fails the run first.
+5. **`remove`**, once Odoo no longer serves it: drops the database and its files, or keeps them (`zill_keep_database`). A database another role owns fails the run. The tables of a kept one stay the role's until `instance_remove`, which hands them to postgres.
 
 Result:
 

@@ -7,7 +7,9 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Queue } from 'bullmq';
+import type { Response } from 'express';
 import { rm } from 'node:fs/promises';
+import { Writable } from 'node:stream';
 import { DataSource, type EntityManager } from 'typeorm';
 import { ENGINE_QUEUE } from '../../engine/engine.module.js';
 import {
@@ -15,17 +17,22 @@ import {
   type InstanceDatabaseJob,
 } from '../../engine/jobs.js';
 import { runError } from '../../engine/processors/run-error.js';
+import { serverTarget } from '../../engine/ssh/server-target.js';
+import { SshExec } from '../../engine/ssh/ssh-exec.js';
 import { ActivityService } from '../activity/activity.service.js';
 import { SecretBox } from '../secrets/secret-box.js';
-import { Run } from '../servers/entities.js';
+import { Run, Server } from '../servers/entities.js';
 import { conflict } from './conflict.js';
+import { backupCommand, backupFileName } from './database-backup.js';
 import { nameProblem, prefixOf } from './databases-store.js';
 import type {
   AddedDatabaseDto,
+  BackupFormat,
   DatabaseRunDto,
   DatabasesDto,
   InstanceDatabaseDto,
   NewDatabaseDto,
+  RestoreDatabaseDto,
   UploadDatabaseDto,
 } from './dto.js';
 import {
@@ -61,13 +68,24 @@ const WHAT: Record<DatabaseOperation, string> = {
   upload: 'adding (upload) queued',
   remove: 'removal queued',
   main: 'making it main queued',
+  restore: 'restoring (upload) queued',
 };
+
+/** The files of an upload, as multer stored them. */
+interface UploadedFiles {
+  dump?: UploadedFile;
+  filestore?: UploadedFile;
+}
+
+/** A download may take hours for a large database; it stops after 12. */
+const BACKUP_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 
 /**
  * An instance's databases (Nayaka fork, server-layout.md, Databases): listed,
- * added empty, as a copy or from an upload, removed, or made main. Each
- * change is one instance_database run, recorded as the instance's
- * databasesRunId, so it counts as running on the instance.
+ * added empty, as a copy or from an upload, removed, made main, restored from
+ * an upload, or downloaded as a backup. Each change is one instance_database
+ * run, recorded as the instance's databasesRunId, so it counts as running on
+ * the instance.
  */
 @Injectable()
 export class DatabasesService {
@@ -77,6 +95,7 @@ export class DatabasesService {
     private readonly updates: UpdatesService,
     private readonly secrets: SecretBox,
     private readonly activity: ActivityService,
+    private readonly ssh: SshExec,
   ) {}
 
   async list(teamId: string, instanceId: string): Promise<DatabasesDto> {
@@ -142,26 +161,15 @@ export class DatabasesService {
    * A database restored from an upload. The files are the run's from here: it
    * deletes them when it ends. Refused before the run, they are deleted now.
    */
-  async upload(
+  upload(
     teamId: string,
     instanceId: string,
     input: UploadDatabaseDto,
-    files: { dump?: UploadedFile; filestore?: UploadedFile },
+    files: UploadedFiles,
     userId: string,
   ): Promise<AddedDatabaseDto> {
-    try {
-      if (!files.dump)
-        throw new BadRequestException('dump is required: the backup file');
-      if (files.filestore && input.format !== 'pg_dump')
-        throw new BadRequestException(
-          'filestore goes only with a pg_dump archive: an Odoo backup holds its own',
-        );
-      const options: DatabaseOptions = {
-        format: input.format,
-        neutralize: input.neutralize === 'true',
-        uploadDump: files.dump.path,
-        ...(files.filestore ? { uploadFilestore: files.filestore.path } : {}),
-      };
+    return this.withUpload(files, async () => {
+      const options = this.uploadOptions(input, files);
       const queued = await this.queueRun(
         teamId,
         instanceId,

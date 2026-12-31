@@ -38,6 +38,7 @@ import type {
   FactsDto,
   NewServerDto,
   OdooSourceDto,
+  OdooSourceRunDto,
   OdooSourcesDto,
   RunDto,
   RunSummaryDto,
@@ -369,12 +370,22 @@ export class ServersService {
       [serverId],
     )) as { version: string; instances: number }[];
     const runs = (await this.dataSource.query(
-      `SELECT DISTINCT ON (result->>'odoo_version') result->>'odoo_version' AS version, id
+      `SELECT DISTINCT ON (result->>'odoo_version') result->>'odoo_version' AS version,
+         id, status, finished_at, result->>'previous_commit' AS previous_commit,
+         result->>'commit' AS commit, result->'restarted' AS restarted
        FROM runs
        WHERE server_id = $1 AND playbook = 'server_odoo_source'
        ORDER BY result->>'odoo_version', created_at DESC`,
       [serverId],
-    )) as { version: string; id: string }[];
+    )) as {
+      version: string;
+      id: string;
+      status: OdooSourceRunDto['status'];
+      finished_at: Date | null;
+      previous_commit: string | null;
+      commit: string | null;
+      restarted: unknown;
+    }[];
     // One fixed command: each folder's version, then its HEAD's commit, date
     // and subject, tab-separated.
     const listing = await this.exec
@@ -397,7 +408,7 @@ export class ServersService {
           committedAt: null,
           message: null,
           instances: 0,
-          runId: null,
+          lastRun: null,
         };
         sources.set(version, found);
       }
@@ -415,8 +426,18 @@ export class ServersService {
       }
     for (const { version, instances } of counts)
       source(version).instances = instances;
-    for (const { version, id } of runs)
-      if (sources.has(version)) source(version).runId = id;
+    for (const run of runs)
+      if (sources.has(run.version))
+        source(run.version).lastRun = {
+          id: run.id,
+          status: run.status,
+          previousCommit: run.previous_commit,
+          commit: run.commit,
+          restarted: Array.isArray(run.restarted)
+            ? run.restarted.filter((r): r is string => typeof r === 'string')
+            : [],
+          finishedAt: run.finished_at?.toISOString() ?? null,
+        };
     return {
       reachable,
       sources: [...sources.values()].sort(

@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { components } from "@/lib/api/schema";
-import { OdooSources } from "./odoo-sources";
+import { OdooSources, outcomeOf } from "./odoo-sources";
 
 type Sources = components["schemas"]["OdooSourcesDto"];
 
@@ -22,7 +22,14 @@ const sources: Sources = {
       committedAt: "2026-12-10T08:30:00Z",
       message: "[FIX] base: fix the thing",
       instances: 3,
-      runId: "r9",
+      lastRun: {
+        id: "r9",
+        status: "success",
+        previousCommit: "6bd914b8c356fac8e4f389739beafcf935cec390",
+        commit: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
+        restarted: [],
+        finishedAt: "2026-12-31T01:49:38Z",
+      },
     },
   ],
 };
@@ -63,4 +70,36 @@ test("members see the sources but cannot update them", () => {
 
   expect(screen.getByText("Odoo 18.0")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Update source" })).toBeNull();
+});
+
+test("says how the latest update went: updated, already latest, failed", () => {
+  render(<OdooSources teamId="t1" serverId="s1" initial={sources} canManage />);
+  expect(screen.getByRole("status").textContent).toMatch(/^Updated 6bd914b8 → 9f8e7d6c \(/);
+
+  const run = sources.sources[0].lastRun!;
+  const same = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432";
+  expect(outcomeOf({ ...run, previousCommit: same })).toMatch(/^Already at the branch's latest commit/);
+  expect(outcomeOf({ ...run, restarted: ["k3x9m2pa"] })).toMatch(/restarted 1 instance/);
+  expect(outcomeOf({ ...run, status: "failed", previousCommit: null, commit: null })).toBe(
+    "The last update failed. Its log says why.",
+  );
+});
+
+test("while an update runs, the button waits and the panel reads again until it ends", async () => {
+  vi.useFakeTimers();
+  const running: Sources = {
+    ...sources,
+    sources: [{ ...sources.sources[0], lastRun: { ...sources.sources[0].lastRun!, status: "running", previousCommit: null, commit: null, finishedAt: null } }],
+  };
+  get.mockResolvedValue({ data: sources });
+  render(<OdooSources teamId="t1" serverId="s1" initial={running} canManage />);
+  const button = screen.getByRole("button", { name: "Updating…" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Update source" })).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(6000));
+  expect(get).toHaveBeenCalledTimes(1);
+  vi.useRealTimers();
 });

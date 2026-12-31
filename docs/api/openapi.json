@@ -8138,6 +8138,55 @@
           "logLength"
         ]
       },
+      "OdooSourceRunDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The server_odoo_source run, its log under …/runs/:id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "success",
+              "failed"
+            ]
+          },
+          "previousCommit": {
+            "type": "string",
+            "nullable": true,
+            "description": "The commit before it: empty when it downloaded the source, null until it succeeds"
+          },
+          "commit": {
+            "type": "string",
+            "nullable": true,
+            "description": "The commit it brought, null until it succeeds"
+          },
+          "restarted": {
+            "description": "The instances it restarted",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "previousCommit",
+          "commit",
+          "restarted",
+          "finishedAt"
+        ]
+      },
       "OdooSourceDto": {
         "type": "object",
         "properties": {
@@ -8164,11 +8213,15 @@
             "type": "number",
             "description": "The server's instances of this version that run it: those without an Odoo source repository of their own"
           },
-          "runId": {
-            "type": "string",
-            "format": "uuid",
+          "lastRun": {
             "nullable": true,
-            "description": "Its latest server_odoo_source run, its log under …/runs/:id"
+            "description": "Its latest update; null when it never had one",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OdooSourceRunDto"
+              }
+            ]
           }
         },
         "required": [
@@ -8177,7 +8230,7 @@
           "committedAt",
           "message",
           "instances",
-          "runId"
+          "lastRun"
         ]
       },
       "OdooSourcesDto": {

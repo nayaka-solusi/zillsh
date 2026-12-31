@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { LogPanel } from "@/components/log-panel";
 import { Panel } from "@/components/kit/panel";
 import { useLiveEvents } from "@/components/live/use-live-events";
@@ -12,15 +12,35 @@ import { useApiCall } from "@/hooks/use-api-call";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useRunLog } from "@/hooks/use-run-log";
 import { api } from "@/lib/api/client";
+import { formatMoment } from "@/lib/format";
 import type { components } from "@/lib/api/schema";
 
 type Sources = components["schemas"]["OdooSourcesDto"];
 type Source = components["schemas"]["OdooSourceDto"];
+type SourceRun = NonNullable<Source["lastRun"]>;
+
+const ACTIVE: SourceRun["status"][] = ["queued", "running"];
+
+/** How the latest update went, in one sentence. */
+export function outcomeOf(run: SourceRun): string {
+  if (run.status === "queued") return "Update queued…";
+  if (run.status === "running") return "Updating: fetching the branch's latest commit…";
+  if (run.status === "failed") return "The last update failed. Its log says why.";
+  const when = run.finishedAt ? ` (${formatMoment(run.finishedAt)})` : "";
+  const restarted = run.restarted.length
+    ? `, restarted ${run.restarted.length} ${run.restarted.length === 1 ? "instance" : "instances"}`
+    : "";
+  if (!run.commit) return `Last update succeeded${when}.`;
+  if (run.previousCommit === run.commit) return `Already at the branch's latest commit${when}.`;
+  if (!run.previousCommit) return `Downloaded ${run.commit.slice(0, 8)}${restarted}${when}.`;
+  return `Updated ${run.previousCommit.slice(0, 8)} → ${run.commit.slice(0, 8)}${restarted}${when}.`;
+}
 
 /**
  * The shared Odoo sources of a server, one per version. Owners and admins update
  * one to its branch's latest commit; the running instances keep their code until
- * they restart, unless the update restarts them too.
+ * they restart, unless the update restarts them too. Each shows how its latest
+ * update went, read again every few seconds while one runs.
  */
 export function OdooSources({
   teamId,
@@ -34,7 +54,6 @@ export function OdooSources({
   canManage: boolean;
 }) {
   const [sources, setSources] = useState(initial);
-  const [notice, setNotice] = useState<string>();
 
   const reload = useCallback(async () => {
     try {
@@ -51,6 +70,14 @@ export function OdooSources({
     if (event.type === "reset" || (event.type === "changed" && event.kind === "server")) void reload();
   });
 
+  // Live events may lag or be down: poll while an update is queued or running.
+  const active = sources.sources.some((s) => s.lastRun && ACTIVE.includes(s.lastRun.status));
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => void reload(), 3000);
+    return () => clearInterval(timer);
+  }, [active, reload]);
+
   return (
     <Panel title="Odoo sources">
       {!sources.reachable && (
@@ -59,11 +86,6 @@ export function OdooSources({
             Zillsh cannot reach this server right now, so the commits are unknown. The instance counts are still right.
           </AlertDescription>
         </Alert>
-      )}
-      {notice && (
-        <p role="status" className="mb-3 text-muted-foreground">
-          {notice}
-        </p>
       )}
       {sources.sources.length === 0 ? (
         <p className="text-muted-foreground">
@@ -78,10 +100,7 @@ export function OdooSources({
               serverId={serverId}
               source={source}
               canManage={canManage}
-              onQueued={() => {
-                setNotice(`Update of Odoo ${source.version} queued.`);
-                void reload();
-              }}
+              onQueued={() => void reload()}
             />
           ))}
         </ul>
@@ -108,7 +127,9 @@ function SourceRow({
   const call = useApiCall();
   const [restart, setRestart] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
-  const log = useRunLog(teamId, serverId, source.runId, logOpen);
+  const run = source.lastRun;
+  const updating = run !== null && ACTIVE.includes(run.status);
+  const log = useRunLog(teamId, serverId, run?.id ?? null, logOpen);
 
   function update() {
     call.run(
@@ -142,12 +163,17 @@ function SourceRow({
         </span>
       </div>
       {source.message && <p className="truncate text-muted-foreground">{source.message}</p>}
+      {run && (
+        <p role="status" className={run.status === "failed" ? "text-destructive" : "text-muted-foreground"}>
+          {outcomeOf(run)}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {canManage && (
           <>
-            <Button type="button" disabled={!hydrated || call.pending} onClick={update}>
-              Update source
+            <Button type="button" disabled={!hydrated || call.pending || updating} onClick={update}>
+              {updating ? "Updating…" : "Update source"}
             </Button>
             <div className="flex items-center gap-2">
               <Checkbox id={`${id}-restart`} checked={restart} onCheckedChange={(checked) => setRestart(checked === true)} />
@@ -155,7 +181,7 @@ function SourceRow({
             </div>
           </>
         )}
-        {source.runId && (
+        {run && (
           <Button type="button" variant="link" onClick={() => setLogOpen((open) => !open)}>
             {logOpen ? "Hide the update's log" : "Show the update's log"}
           </Button>

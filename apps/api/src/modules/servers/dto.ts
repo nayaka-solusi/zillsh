@@ -205,6 +205,42 @@ export class NewThisServerDto {
   name: string;
 }
 
+/** The latest update of a shared Odoo source (Nayaka fork). */
+export class OdooSourceRunDto {
+  @ApiProperty({
+    format: 'uuid',
+    description: 'The server_odoo_source run, its log under …/runs/:id',
+  })
+  id: string;
+
+  @ApiProperty({ enum: RUN_STATUSES })
+  status: RunStatus;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'The commit before it: empty when it downloaded the source, null until it succeeds',
+  })
+  previousCommit: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The commit it brought, null until it succeeds',
+  })
+  commit: string | null;
+
+  @ApiProperty({
+    type: [String],
+    description: 'The instances it restarted',
+  })
+  restarted: string[];
+
+  @ApiProperty({ type: String, nullable: true, format: 'date-time' })
+  finishedAt: string | null;
+}
+
 /** A server's shared Odoo source of one version (Nayaka fork). */
 export class OdooSourceDto {
   @ApiProperty({ example: '19.0' }) version: string;
@@ -233,12 +269,11 @@ export class OdooSourceDto {
   instances: number;
 
   @ApiProperty({
-    type: String,
-    format: 'uuid',
+    type: OdooSourceRunDto,
     nullable: true,
-    description: 'Its latest server_odoo_source run, its log under …/runs/:id',
+    description: 'Its latest update; null when it never had one',
   })
-  runId: string | null;
+  lastRun: OdooSourceRunDto | null;
 }
 
 export class OdooSourcesDto {

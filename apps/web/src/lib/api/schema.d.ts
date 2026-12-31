@@ -1924,6 +1924,23 @@ export interface components {
             /** @description The whole log's length, the next logOffset */
             logLength: number;
         };
+        OdooSourceRunDto: {
+            /**
+             * Format: uuid
+             * @description The server_odoo_source run, its log under …/runs/:id
+             */
+            id: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "success" | "failed";
+            /** @description The commit before it: empty when it downloaded the source, null until it succeeds */
+            previousCommit: string | null;
+            /** @description The commit it brought, null until it succeeds */
+            commit: string | null;
+            /** @description The instances it restarted */
+            restarted: string[];
+            /** Format: date-time */
+            finishedAt: string | null;
+        };
         OdooSourceDto: {
             /** @example 19.0 */
             version: string;
@@ -1935,11 +1952,8 @@ export interface components {
             message: string | null;
             /** @description The server's instances of this version that run it: those without an Odoo source repository of their own */
             instances: number;
-            /**
-             * Format: uuid
-             * @description Its latest server_odoo_source run, its log under …/runs/:id
-             */
-            runId: string | null;
+            /** @description Its latest update; null when it never had one */
+            lastRun: components["schemas"]["OdooSourceRunDto"] | null;
         };
         OdooSourcesDto: {
             /** @description Each version the server has a shared source of, or an instance of, oldest version first */

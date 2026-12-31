@@ -41,10 +41,17 @@ const attached = (fields: Partial<components["schemas"]["AttachedRepositoryDto"]
   ...fields,
 });
 
-function renderDialog(instance = shop, hasEnterprise = false) {
+function renderDialog(instance = shop, hasEnterprise = false, hasSource = false) {
   const onOpenChange = vi.fn();
   render(
-    <AttachRepositoryDialog teamId="t1" instance={instance} hasEnterprise={hasEnterprise} open onOpenChange={onOpenChange} />,
+    <AttachRepositoryDialog
+      teamId="t1"
+      instance={instance}
+      hasEnterprise={hasEnterprise}
+      hasSource={hasSource}
+      open
+      onOpenChange={onOpenChange}
+    />,
   );
   return { dialog: screen.getByRole("dialog", { name: "Attach a repository" }), onOpenChange };
 }
@@ -54,9 +61,10 @@ const field = (dialog: HTMLElement, name: string) => within(dialog).getByRole("t
 test("first the kind, the URL, the branch (main) and Update on push (on off production)", () => {
   const { dialog } = renderDialog();
   const kinds = within(dialog).getAllByRole("radio");
-  expect(kinds.map((radio) => radio.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+  expect(kinds.map((radio) => radio.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
   expect(within(dialog).getByRole("radio", { name: /^Addons/ })).toBe(kinds[0]);
   expect(within(dialog).getByRole("radio", { name: /^Odoo Enterprise/ })).toBe(kinds[1]);
+  expect(within(dialog).getByRole("radio", { name: /^Odoo source/ })).toBe(kinds[2]);
   expect(field(dialog, "URL").value).toBe("");
   expect(field(dialog, "Branch").value).toBe("main");
   expect(field(dialog, "Branch").readOnly).toBe(false);
@@ -300,4 +308,38 @@ test("SSH: without the attached branch in the repository, the default is picked;
   expect(within(second).getByText("branch must be a branch name")).toBeDefined();
   expect(onOpenChange).not.toHaveBeenCalledWith(false);
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+test("an Odoo source locks the branch to the version and deploys without upgrading modules", async () => {
+  const { dialog } = renderDialog();
+  await act(async () => fireEvent.click(within(dialog).getByRole("radio", { name: /^Odoo source/ })));
+  expect(field(dialog, "Branch").value).toBe("17.0");
+  expect(field(dialog, "Branch").readOnly).toBe(true);
+  expect(within(dialog).getByRole("switch", { name: "Update on push" }).getAttribute("aria-checked")).toBe("false");
+  fireEvent.change(field(dialog, "URL"), { target: { value: "git@github.com:nayaka-solusi/odoo-ce.git" } });
+  post.mockResolvedValueOnce({
+    data: attached({ kind: "source", url: "git@github.com:nayaka-solusi/odoo-ce.git", name: "nayaka-solusi/odoo-ce", branch: "17.0", updateOnPush: false }),
+    response: { ok: true, status: 201 },
+  });
+  await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Attach" })));
+  expect(post).toHaveBeenCalledWith("/teams/{teamId}/instances/{instanceId}/repositories", {
+    params: { path: { teamId: "t1", instanceId: "k3x9m2pa" } },
+    body: { kind: "source", url: "git@github.com:nayaka-solusi/odoo-ce.git", branch: "17.0", updateOnPush: false },
+  });
+
+  const second = await screen.findByRole("dialog", { name: "Give Zillsh access to nayaka-solusi/odoo-ce" });
+  expect(second.textContent).toContain("instead of the server's shared one, without upgrading modules");
+  post.mockResolvedValueOnce({ data: { update: { id: "u8" } }, response: { ok: true, status: 202 } });
+  await act(async () => fireEvent.click(within(second).getByRole("button", { name: "Deploy it" })));
+  expect(post).toHaveBeenLastCalledWith("/teams/{teamId}/instances/{instanceId}/updates", {
+    params: { path: { teamId: "t1", instanceId: "k3x9m2pa" } },
+    body: { upgrade: "none" },
+  });
+});
+
+test("with an Odoo source attached, another can't be chosen; detaching it goes back to the shared Odoo", () => {
+  const { dialog } = renderDialog(shop, false, true);
+  const source = within(dialog).getByRole("radio", { name: /^Odoo source/ });
+  expect(source.hasAttribute("data-disabled") || source.getAttribute("aria-disabled") === "true").toBe(true);
+  expect(dialog.textContent).toContain("Detach it to go back to the server's shared Odoo.");
 });

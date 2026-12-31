@@ -74,8 +74,10 @@ type FieldName = (typeof FIELDS)[number];
 
 /**
  * The Repositories tab's "Attach repository", in two views. First the kind
- * (Addons, or Odoo Enterprise with Odoo's URL prefilled and the branch locked
- * to the instance's version), the URL, the branch and Update on push. Attach
+ * (Addons; Odoo Enterprise with Odoo's URL prefilled and the branch locked to
+ * the instance's version; or, Nayaka fork, an Odoo source: Odoo itself from a
+ * repository such as a fork, in place of the server's shared source, its branch
+ * locked too), the URL, the branch and Update on push. Attach
  * stores it and queues nothing; the dialog then shows the deploy key, and the
  * webhook when Update on push is on, to add on the git host, with **Deploy it**
  * (an update of the instance, whose page opens) or **Later**.
@@ -91,6 +93,7 @@ export function AttachRepositoryDialog({
   teamId,
   instance,
   hasEnterprise,
+  hasSource,
   open,
   onOpenChange,
 }: {
@@ -98,6 +101,8 @@ export function AttachRepositoryDialog({
   instance: Instance;
   /** An instance has one Enterprise repository at most. */
   hasEnterprise: boolean;
+  /** And one Odoo source repository at most (Nayaka fork). */
+  hasSource: boolean;
   open: boolean;
   onOpenChange(open: boolean): void;
 }) {
@@ -129,7 +134,13 @@ export function AttachRepositoryDialog({
           ) : (
             // Mounted only while open: every opening starts from a blank form.
             open && (
-              <AttachForm teamId={teamId} instance={instance} hasEnterprise={hasEnterprise} onAttached={setAttached} />
+              <AttachForm
+                teamId={teamId}
+                instance={instance}
+                hasEnterprise={hasEnterprise}
+                hasSource={hasSource}
+                onAttached={setAttached}
+              />
             )
           )}
         </DialogContent>
@@ -165,6 +176,8 @@ function AccessStep({
   const hydrated = useHydrated();
   const id = useId();
   const ssh = attached.kind === "addons" && !isHttps(attached.url);
+  // Deploying an Odoo source restarts Odoo on it without upgrading modules: same version, its own code.
+  const source = attached.kind === "source";
   const branches = useBranchListing();
   const [saved, setSaved] = useState(attached.branch);
   const [picked, setPicked] = useState(attached.branch);
@@ -223,6 +236,8 @@ function AccessStep({
         <DialogDescription>
           {attached.name} is attached. Nothing changes on the server until it is deployed: add the key
           {attached.updateOnPush ? " and the webhook" : ""} first.
+          {source &&
+            " Deploying it runs the instance on this Odoo instead of the server's shared one, without upgrading modules; upgrade them afterwards from Update now if your Odoo changed them."}
         </DialogDescription>
       </DialogHeader>
       <RepositoryAccess repository={attached} webhook={attached.updateOnPush} />
@@ -260,7 +275,7 @@ function AccessStep({
         <Button
           type="button"
           disabled={!hydrated || pending}
-          onClick={() => afterSaving(() => deploy.start("changed", onDone))}
+          onClick={() => afterSaving(() => deploy.start(source ? "none" : "changed", onDone))}
         >
           {deploy.pending ? "Deploying…" : saving ? "Saving…" : "Deploy it"}
         </Button>
@@ -273,11 +288,13 @@ function AttachForm({
   teamId,
   instance,
   hasEnterprise,
+  hasSource,
   onAttached,
 }: {
   teamId: string;
   instance: Instance;
   hasEnterprise: boolean;
+  hasSource: boolean;
   onAttached(repository: Repository): void;
 }) {
   const router = useRouter();
@@ -293,7 +310,8 @@ function AttachForm({
   const [updateOnPush, setUpdateOnPush] = useState(!instance.production);
   const [errors, setErrors] = useState<ReturnType<typeof fieldErrors<FieldName>>>();
   const [pending, startTransition] = useTransition();
-  const enterprise = kind === "enterprise";
+  // Enterprise and the Odoo source follow the instance's Odoo version.
+  const versioned = kind !== "addons";
 
   /** An HTTPS Addons repository lists its branches once its URL is typed (on leaving the field). */
   async function listBranches() {
@@ -313,6 +331,9 @@ function AttachForm({
     if (next === "enterprise") {
       if (!url.trim()) setUrl(ENTERPRISE_URL);
       setUpdateOnPush(false);
+    } else if (next === "source") {
+      if (url === ENTERPRISE_URL) setUrl("");
+      setUpdateOnPush(false);
     } else {
       if (url === ENTERPRISE_URL) setUrl("");
       setBranch((current) => (current === instance.odooVersion ? "main" : current));
@@ -327,7 +348,7 @@ function AttachForm({
       try {
         const { data, error, response } = await api.POST("/teams/{teamId}/instances/{instanceId}/repositories", {
           params: { path: { teamId, instanceId: instance.id } },
-          body: { kind, url: url.trim(), branch: enterprise ? instance.odooVersion : branch.trim(), updateOnPush },
+          body: { kind, url: url.trim(), branch: versioned ? instance.odooVersion : branch.trim(), updateOnPush },
         });
         if (!response.ok || !data) {
           setErrors(fieldErrors(error, FIELDS));
@@ -377,6 +398,14 @@ function AttachForm({
             : `Odoo's Enterprise modules at ${instance.odooVersion}. The instance becomes Enterprise.`,
           hasEnterprise,
         )}
+        {kindOption(
+          "source",
+          "Odoo source",
+          hasSource
+            ? "Already attached: an instance has one. Detach it to go back to the server's shared Odoo."
+            : `Odoo itself at ${instance.odooVersion} from your repository, such as a fork of odoo/odoo, in place of the server's shared Odoo.`,
+          hasSource,
+        )}
       </RadioGroup>
       <Field data-invalid={invalid("url")}>
         <FieldLabel htmlFor={`${id}-url`}>URL</FieldLabel>
@@ -385,7 +414,7 @@ function AttachForm({
           required
           autoComplete="off"
           spellCheck={false}
-          placeholder="git@github.com:acme/addons.git"
+          placeholder={kind === "source" ? "git@github.com:acme/odoo.git" : "git@github.com:acme/addons.git"}
           className="font-mono"
           value={url}
           onChange={(event) => {
@@ -404,8 +433,8 @@ function AttachForm({
       <BranchField
         id={`${id}-branch`}
         listing={branches.listing}
-        value={enterprise ? instance.odooVersion : branch}
-        readOnly={enterprise}
+        value={versioned ? instance.odooVersion : branch}
+        readOnly={versioned}
         onChange={(next) => {
           branchTyped.current = true;
           setBranch(next);
@@ -413,7 +442,7 @@ function AttachForm({
         onTypeInstead={branches.typeInstead}
         error={errors?.byField.branch?.join(" ")}
         hint={
-          enterprise
+          versioned
             ? "Locked to the instance's Odoo version."
             : url.trim() && !isHttps(url)
               ? "Zillsh lists the branches of an SSH repository once its deploy key is added, after Attach."

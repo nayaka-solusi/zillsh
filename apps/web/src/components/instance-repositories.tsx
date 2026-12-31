@@ -202,6 +202,7 @@ export function InstanceRepositories({
             teamId={teamId}
             instance={instance}
             hasEnterprise={repositories.some((repository) => repository.kind === "enterprise")}
+            hasSource={repositories.some((repository) => repository.kind === "source")}
             open={attaching}
             onOpenChange={setAttaching}
           />

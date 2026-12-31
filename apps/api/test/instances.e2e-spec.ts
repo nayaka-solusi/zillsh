@@ -436,6 +436,41 @@ describe('instances, repositories, updates and the push webhook', () => {
       .expect(200);
   });
 
+  it('changes an existing instance to its own Odoo source and back (Nayaka fork)', async () => {
+    await attach(shop.id, {
+      url: 'git@github.com:nayaka-solusi/odoo-ce.git',
+      kind: 'source',
+      branch: 'main',
+    }).expect(400);
+    const source = await attach(shop.id, {
+      url: 'git@github.com:nayaka-solusi/odoo-ce.git',
+      kind: 'source',
+    }).expect(201);
+    expect(source.body).toMatchObject({
+      kind: 'source',
+      branch: '17.0',
+      position: null,
+    });
+    // One per instance.
+    await attach(shop.id, {
+      url: 'git@github.com:acme/odoo.git',
+      kind: 'source',
+    }).expect(409);
+    // Detaching it goes back to the server's shared Odoo.
+    await request(ctx.http)
+      .delete(api(`/${shop.id}/repositories/${source.body.id}`))
+      .set('Cookie', owner)
+      .expect(200);
+    const other = await attach(shop.id, {
+      url: 'git@github.com:acme/odoo.git',
+      kind: 'source',
+    }).expect(201);
+    await request(ctx.http)
+      .delete(api(`/${shop.id}/repositories/${other.body.id}`))
+      .set('Cookie', owner)
+      .expect(200);
+  });
+
   it('reorders the Addons repositories, refusing a missing, repeated or foreign id', async () => {
     const order = (ids: string[], cookie = owner) =>
       request(ctx.http)

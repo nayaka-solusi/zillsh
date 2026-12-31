@@ -86,10 +86,11 @@ function NewInstanceFields({
   const [demo, setDemo] = useState(false);
   const [sourceKind, setSourceKind] = useState<SourceKind>("official");
   const [sourceUrl, setSourceUrl] = useState("");
+  const [sourceBranch, setSourceBranch] = useState("");
   const [databasePrefix, setDatabasePrefix] = useState("");
   const [errors, setErrors] = useState<Errors>({ byField: {}, form: [] });
   const [created, setCreated] = useState<Created>();
-  const dirty = !created && (fieldsDirty || production || demo || sourceKind !== "official" || sourceUrl !== "" || databasePrefix !== "");
+  const dirty = !created && (fieldsDirty || production || demo || sourceKind !== "official" || sourceUrl !== "" || sourceBranch !== "" || databasePrefix !== "");
   const hostName = hostNameOf(name, domain, baseDomain);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -104,7 +105,10 @@ function NewInstanceFields({
       language: String(form.get("language")),
       country: String(form.get("country")),
       demo,
-      source: sourceKind === "repository" ? { url: sourceUrl.trim() } : undefined,
+      source:
+        sourceKind === "repository"
+          ? { url: sourceUrl.trim(), ...(sourceBranch.trim() ? { branch: sourceBranch.trim() } : {}) }
+          : undefined,
       databasePrefix: databasePrefix.trim() || undefined,
     };
     setErrors({ byField: {}, form: [] });
@@ -353,7 +357,7 @@ function NewInstanceFields({
         </FormSection>
         <FormSection
           title="Odoo source and databases"
-          description="Official Odoo runs as is. A repository is a checkout of Odoo itself; its branch is the Odoo version. Databases are named with the prefix."
+          description="Official Odoo runs as is. A repository is a checkout of Odoo itself, such as a fork. Databases are named with the prefix."
         >
           <Field data-invalid={invalid("source")}>
             <FieldLabel htmlFor={`${id}-source`}>Odoo source</FieldLabel>
@@ -383,7 +387,26 @@ function NewInstanceFields({
                 aria-describedby={`${id}-source-url-hint`}
               />
               <FieldDescription id={`${id}-source-url-hint`}>
-                SSH, read with a deploy key Zillsh shows next, or HTTPS (public). Its branch is the Odoo version.
+                SSH, read with a deploy key Zillsh shows next, or HTTPS (public).
+              </FieldDescription>
+            </Field>
+          )}
+          {sourceKind === "repository" && (
+            <Field data-invalid={invalid("source")}>
+              <FieldLabel htmlFor={`${id}-source-branch`}>Branch</FieldLabel>
+              <Input
+                id={`${id}-source-branch`}
+                name="sourceBranch"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="the Odoo version"
+                className="font-mono"
+                value={sourceBranch}
+                onChange={(event) => setSourceBranch(event.target.value)}
+                aria-describedby={`${id}-source-branch-hint`}
+              />
+              <FieldDescription id={`${id}-source-branch-hint`}>
+                Empty for the branch named after the Odoo version, such as 18.0. Or your fork&apos;s own branch of that version.
               </FieldDescription>
             </Field>
           )}

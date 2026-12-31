@@ -7,8 +7,8 @@ describe('the upgrade choice', () => {
   });
 
   it('refuses anything else', () => {
-    expect(upgradeProblem('some')).toMatch(/"none", "all"/);
-    expect(upgradeProblem(3)).toMatch(/"none", "all"/);
+    expect(upgradeProblem('some')).toMatch(/"none", "changed", "all"/);
+    expect(upgradeProblem(3)).toMatch(/"none", "changed", "all"/);
     expect(upgradeProblem(['sale-custom'])).toMatch(/module names/);
     expect(upgradeProblem(['{{ x }}'])).toMatch(/module names/);
     expect(upgradeProblem(['-u'])).toMatch(/module names/);

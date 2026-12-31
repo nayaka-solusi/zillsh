@@ -48,7 +48,11 @@ export function domainProblem(domain: string): string | null {
 export const defaultHostname = (name: string, baseDomain: string) =>
   `${name}.${baseDomain}`;
 
-/** The Enterprise repository's branch is always the instance's Odoo version. */
+/**
+ * The Enterprise repository's branch is always the instance's Odoo version. An
+ * Odoo source's (Nayaka fork) may be any, as a fork's are: the deploy checks
+ * the Odoo version its release.py says.
+ */
 export function branchProblem(
   kind: RepositoryKind,
   branch: string,
@@ -56,8 +60,6 @@ export function branchProblem(
 ): string | null {
   if (kind === 'enterprise' && branch !== odooVersion)
     return `The Enterprise repository's branch is the instance's Odoo version, ${odooVersion}`;
-  if (kind === 'source' && branch !== odooVersion)
-    return `The Odoo source repository's branch is the instance's Odoo version, ${odooVersion}`;
   return null;
 }
 

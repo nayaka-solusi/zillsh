@@ -2046,10 +2046,15 @@ export interface components {
         };
         NewSourceDto: {
             /**
-             * @description A checkout of Odoo itself, its branch the instance's Odoo version. SSH (read with its own deploy key) or HTTPS (public)
+             * @description A checkout of Odoo itself. SSH (read with its own deploy key) or HTTPS (public)
              * @example git@github.com:nayaka-solusi/odoo-ce.git
              */
             url: string;
+            /**
+             * @description Its branch, of Odoo at the instance's version; default the version, such as 18.0
+             * @example 18.0-nayaka
+             */
+            branch?: string;
         };
         NewInstanceDto: {
             /**
@@ -2431,7 +2436,7 @@ export interface components {
              */
             kind: "addons" | "enterprise" | "source";
             /**
-             * @description Default main. For enterprise and source, always the instance's Odoo version, their default
+             * @description Default main; for enterprise and source, the instance's Odoo version. Enterprise's is always that; a source's may be any branch of Odoo at that version
              * @example main
              */
             branch?: string;

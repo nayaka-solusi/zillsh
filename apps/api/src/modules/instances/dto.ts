@@ -67,7 +67,7 @@ export class NewSourceDto {
   @ApiProperty({
     example: 'git@github.com:nayaka-solusi/odoo-ce.git',
     description:
-      "A checkout of Odoo itself, its branch the instance's Odoo version. SSH (read with its own deploy key) or HTTPS (public)",
+      'A checkout of Odoo itself. SSH (read with its own deploy key) or HTTPS (public)',
   })
   @IsString()
   @MaxLength(300)
@@ -75,6 +75,16 @@ export class NewSourceDto {
     message: 'source.url must be an SSH or HTTPS repository URL',
   })
   url: string;
+
+  @ApiPropertyOptional({
+    example: '18.0-nayaka',
+    description:
+      "Its branch, of Odoo at the instance's version; default the version, such as 18.0",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  branch?: string;
 }
 
 export class NewInstanceDto {
@@ -289,7 +299,7 @@ export class AttachRepositoryDto {
   @ApiPropertyOptional({
     example: 'main',
     description:
-      "Default main. For enterprise and source, always the instance's Odoo version, their default",
+      "Default main; for enterprise and source, the instance's Odoo version. Enterprise's is always that; a source's may be any branch of Odoo at that version",
   })
   @IsOptional()
   @IsString()

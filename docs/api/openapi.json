@@ -8460,7 +8460,12 @@
           "url": {
             "type": "string",
             "example": "git@github.com:nayaka-solusi/odoo-ce.git",
-            "description": "A checkout of Odoo itself, its branch the instance's Odoo version. SSH (read with its own deploy key) or HTTPS (public)"
+            "description": "A checkout of Odoo itself. SSH (read with its own deploy key) or HTTPS (public)"
+          },
+          "branch": {
+            "type": "string",
+            "example": "18.0-nayaka",
+            "description": "Its branch, of Odoo at the instance's version; default the version, such as 18.0"
           }
         },
         "required": [
@@ -9322,7 +9327,7 @@
           "branch": {
             "type": "string",
             "example": "main",
-            "description": "Default main. For enterprise and source, always the instance's Odoo version, their default"
+            "description": "Default main; for enterprise and source, the instance's Odoo version. Enterprise's is always that; a source's may be any branch of Odoo at that version"
           },
           "updateOnPush": {
             "type": "boolean",

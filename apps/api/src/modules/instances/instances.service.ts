@@ -32,7 +32,7 @@ import type {
 } from './dto.js';
 import { mainDatabase, prefixProblem } from './databases-store.js';
 import { Domain, Instance, InstanceDatabase, Repository } from './entities.js';
-import { isHttpsUrl } from './git.js';
+import { isBranchName, isHttpsUrl } from './git.js';
 import { allowed } from './permissions.js';
 import { removalChoices, removalJob, removalRefusal } from './removal.js';
 import { defaultHostname, domainProblem, newId } from './rules.js';
@@ -208,7 +208,7 @@ export class InstancesService {
               position: null,
               kind: 'source',
               url: input.source.url,
-              branch: instance.odooVersion,
+              branch: input.source.branch ?? instance.odooVersion,
               deployPublicKey: sourceKey.publicKey,
               deployPrivateKey: this.secrets.encrypt(sourceKey.privateKey),
               webhookSecret: this.secrets.encrypt(webhookSecret),

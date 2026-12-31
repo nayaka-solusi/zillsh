@@ -102,9 +102,9 @@ export class RepositoriesService {
       instance,
       repositoryId,
     );
-    if (repository.kind !== 'addons')
+    if (repository.kind === 'enterprise')
       throw new BadRequestException(
-        `The ${repository.kind === 'enterprise' ? 'Enterprise' : 'Odoo source'} repository's branch is the instance's Odoo version, ${instance.odooVersion}`,
+        `The Enterprise repository's branch is the instance's Odoo version, ${instance.odooVersion}`,
       );
     return this.listing(() =>
       isHttpsUrl(repository.url)

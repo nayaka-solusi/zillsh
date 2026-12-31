@@ -131,3 +131,22 @@ test("without a base domain, the domain is required and the host name waits for 
   expect(screen.getByText(/Required: this team has no base domain/)).toBeDefined();
   expect(document.querySelector('[aria-live="polite"]')!.textContent).toMatch(/enter a domain below/);
 });
+
+test("an Odoo source repository is sent with its branch, or without one for the version's", async () => {
+  post.mockResolvedValue({ data: undefined, error: { message: ["x"] }, response: { ok: false, status: 400 } });
+  renderForm();
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "shop" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Odoo source" }), { target: { value: "repository" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Repository URL" }), {
+    target: { value: " git@github.com:nayaka-solusi/odoo-ce.git " },
+  });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create instance" })));
+  expect(post.mock.lastCall?.[1].body.source).toEqual({ url: "git@github.com:nayaka-solusi/odoo-ce.git" });
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Branch" }), { target: { value: "18.0-nayaka" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create instance" })));
+  expect(post.mock.lastCall?.[1].body.source).toEqual({
+    url: "git@github.com:nayaka-solusi/odoo-ce.git",
+    branch: "18.0-nayaka",
+  });
+});

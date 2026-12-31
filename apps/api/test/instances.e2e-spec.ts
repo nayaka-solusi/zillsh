@@ -437,11 +437,7 @@ describe('instances, repositories, updates and the push webhook', () => {
   });
 
   it('changes an existing instance to its own Odoo source and back (Nayaka fork)', async () => {
-    await attach(shop.id, {
-      url: 'git@github.com:nayaka-solusi/odoo-ce.git',
-      kind: 'source',
-      branch: 'main',
-    }).expect(400);
+    // Its branch defaults to the version, and a fork's own branch works too.
     const source = await attach(shop.id, {
       url: 'git@github.com:nayaka-solusi/odoo-ce.git',
       kind: 'source',
@@ -451,6 +447,11 @@ describe('instances, repositories, updates and the push webhook', () => {
       branch: '17.0',
       position: null,
     });
+    await request(ctx.http)
+      .patch(api(`/${shop.id}/repositories/${source.body.id}`))
+      .set('Cookie', owner)
+      .send({ branch: '17.0-nayaka' })
+      .expect(200);
     // One per instance.
     await attach(shop.id, {
       url: 'git@github.com:acme/odoo.git',

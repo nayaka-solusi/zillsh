@@ -321,8 +321,8 @@ function EditForm({
 }) {
   const hydrated = useHydrated();
   const id = useId();
-  // Enterprise and the Odoo source are both locked to the instance's Odoo version.
-  const fixedBranch = repository.kind !== "addons";
+  // Enterprise is locked to the instance's Odoo version; an Odoo source may be a fork's branch.
+  const fixedBranch = repository.kind === "enterprise";
   const [branch, setBranch] = useState(repository.branch);
   const [updateOnPush, setUpdateOnPush] = useState(repository.updateOnPush);
   const [errors, setErrors] = useState<ReturnType<typeof fieldErrors<"branch" | "updateOnPush">>>();

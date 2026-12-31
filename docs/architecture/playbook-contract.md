@@ -139,7 +139,7 @@ Variables. Every one is required unless the table says otherwise; variables of t
 | `branch` | `main` | The branch to fetch. For the Enterprise repository the api passes the Odoo version; the playbook does not check that |
 | `commit` | `""` or a SHA | Empty: the branch's head. Otherwise 7 to 40 lowercase hex digits, a commit of that branch the fetch brings |
 | `deploy_key` | private key or `""` | The OpenSSH private key text. Secret: `no_log`. Not stored or used for an HTTPS URL, nor when empty |
-| `kind` | `addons`, `enterprise` or `source` | At most one `enterprise` and one `source`. `source` (Nayaka fork): a checkout of Odoo itself, its branch the Odoo version, fetched shallow (`--depth=1`; a pinned commit the fetch lacks is fetched on its own). It runs the instance in place of the shared source; it must have `odoo-bin` and `odoo/release.py` naming `zill_odoo_version`, or the deploy fails before Odoo restarts. Its `odoo/addons` and `addons` close the addons path; its modules are not reported |
+| `kind` | `addons`, `enterprise` or `source` | At most one `enterprise` and one `source`. `source` (Nayaka fork): a checkout of Odoo itself, on any branch (a fork's own, or the version's), fetched shallow (`--depth=1`; a pinned commit the fetch lacks is fetched on its own). It runs the instance in place of the shared source; it must have `odoo-bin` and `odoo/release.py` naming `zill_odoo_version`, or the deploy fails before Odoo restarts. Its `odoo/addons` and `addons` close the addons path; its modules are not reported |
 
 The order of the list is the order of the Addons repositories in the addons path; the Enterprise repository comes after them wherever it is in the list.
 

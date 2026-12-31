@@ -310,21 +310,22 @@ test("SSH: without the attached branch in the repository, the default is picked;
   expect(post).toHaveBeenCalledTimes(1);
 });
 
-test("an Odoo source locks the branch to the version and deploys without upgrading modules", async () => {
+test("an Odoo source starts on the version's branch, takes a fork's own, and deploys without upgrading modules", async () => {
   const { dialog } = renderDialog();
   await act(async () => fireEvent.click(within(dialog).getByRole("radio", { name: /^Odoo source/ })));
   expect(field(dialog, "Branch").value).toBe("17.0");
-  expect(field(dialog, "Branch").readOnly).toBe(true);
+  expect(field(dialog, "Branch").readOnly).toBe(false);
+  fireEvent.change(field(dialog, "Branch"), { target: { value: "17.0-nayaka" } });
   expect(within(dialog).getByRole("switch", { name: "Update on push" }).getAttribute("aria-checked")).toBe("false");
   fireEvent.change(field(dialog, "URL"), { target: { value: "git@github.com:nayaka-solusi/odoo-ce.git" } });
   post.mockResolvedValueOnce({
-    data: attached({ kind: "source", url: "git@github.com:nayaka-solusi/odoo-ce.git", name: "nayaka-solusi/odoo-ce", branch: "17.0", updateOnPush: false }),
+    data: attached({ kind: "source", url: "git@github.com:nayaka-solusi/odoo-ce.git", name: "nayaka-solusi/odoo-ce", branch: "17.0-nayaka", updateOnPush: false }),
     response: { ok: true, status: 201 },
   });
   await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Attach" })));
   expect(post).toHaveBeenCalledWith("/teams/{teamId}/instances/{instanceId}/repositories", {
     params: { path: { teamId: "t1", instanceId: "k3x9m2pa" } },
-    body: { kind: "source", url: "git@github.com:nayaka-solusi/odoo-ce.git", branch: "17.0", updateOnPush: false },
+    body: { kind: "source", url: "git@github.com:nayaka-solusi/odoo-ce.git", branch: "17.0-nayaka", updateOnPush: false },
   });
 
   const second = await screen.findByRole("dialog", { name: "Give Zillsh access to nayaka-solusi/odoo-ce" });

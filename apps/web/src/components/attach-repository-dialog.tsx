@@ -77,7 +77,7 @@ type FieldName = (typeof FIELDS)[number];
  * (Addons; Odoo Enterprise with Odoo's URL prefilled and the branch locked to
  * the instance's version; or, Nayaka fork, an Odoo source: Odoo itself from a
  * repository such as a fork, in place of the server's shared source, its branch
- * locked too), the URL, the branch and Update on push. Attach
+ * the version unless changed), the URL, the branch and Update on push. Attach
  * stores it and queues nothing; the dialog then shows the deploy key, and the
  * webhook when Update on push is on, to add on the git host, with **Deploy it**
  * (an update of the instance, whose page opens) or **Later**.
@@ -175,7 +175,7 @@ function AccessStep({
   const router = useRouter();
   const hydrated = useHydrated();
   const id = useId();
-  const ssh = attached.kind === "addons" && !isHttps(attached.url);
+  const ssh = attached.kind !== "enterprise" && !isHttps(attached.url);
   // Deploying an Odoo source restarts Odoo on it without upgrading modules: same version, its own code.
   const source = attached.kind === "source";
   const branches = useBranchListing();
@@ -310,12 +310,12 @@ function AttachForm({
   const [updateOnPush, setUpdateOnPush] = useState(!instance.production);
   const [errors, setErrors] = useState<ReturnType<typeof fieldErrors<FieldName>>>();
   const [pending, startTransition] = useTransition();
-  // Enterprise and the Odoo source follow the instance's Odoo version.
-  const versioned = kind !== "addons";
+  // Enterprise follows the instance's Odoo version.
+  const versioned = kind === "enterprise";
 
-  /** An HTTPS Addons repository lists its branches once its URL is typed (on leaving the field). */
+  /** An HTTPS repository, not Enterprise, lists its branches once its URL is typed (on leaving the field). */
   async function listBranches() {
-    if (kind !== "addons" || !isHttps(url)) return;
+    if (versioned || !isHttps(url)) return;
     const listed = await branches.load(() =>
       api.GET("/teams/{teamId}/instances/{instanceId}/repositories/branches", {
         params: { path: { teamId, instanceId: instance.id }, query: { url: url.trim() } },
@@ -332,7 +332,9 @@ function AttachForm({
       if (!url.trim()) setUrl(ENTERPRISE_URL);
       setUpdateOnPush(false);
     } else if (next === "source") {
+      // A fork's own branch is typed or picked; Odoo's is the version.
       if (url === ENTERPRISE_URL) setUrl("");
+      setBranch((current) => (current === "main" ? instance.odooVersion : current));
       setUpdateOnPush(false);
     } else {
       if (url === ENTERPRISE_URL) setUrl("");

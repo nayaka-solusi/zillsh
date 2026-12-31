@@ -132,6 +132,11 @@ export class InstancesService {
     userId: string,
   ): Promise<CreatedInstanceDto> {
     const domain = this.domainOf(input.domain);
+    if (
+      input.source?.branch !== undefined &&
+      !isBranchName(input.source.branch)
+    )
+      throw new BadRequestException(['source.branch is not a branch name']);
     // ssh-keygen before the transaction: it holds locks otherwise.
     const sourceKey = input.source ? await this.ssh.generateKeyPair() : null;
     const webhookSecret = randomBytes(32).toString('hex');

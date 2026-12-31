@@ -1,8 +1,15 @@
 import { toUpgrade, upgradeProblem } from './upgrade.js';
 
 describe('the upgrade choice', () => {
-  it('takes none, all or a list of module names', () => {
-    for (const ok of ['none', 'all', [], ['sale_custom'], ['Mod_1', 'web']])
+  it('takes none, changed, all or a list of module names', () => {
+    for (const ok of [
+      'none',
+      'changed',
+      'all',
+      [],
+      ['sale_custom'],
+      ['Mod_1', 'web'],
+    ])
       expect(upgradeProblem(ok)).toBeNull();
   });
 

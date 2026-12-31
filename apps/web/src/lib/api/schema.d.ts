@@ -2014,7 +2014,7 @@ export interface components {
             /** @description Memory in use, in bytes: the latest reading of the last 5 minutes */
             memoryUsed: number | null;
             /**
-             * @description The instance's memory limit, in bytes
+             * @description The instance's memory limit, in bytes: its unit's MemoryMax (at most the server's memory) as the latest reading found it, else 2 GB
              * @example 2147483648
              */
             memoryLimit: number;
@@ -2203,7 +2203,7 @@ export interface components {
             /** @description Memory in use, in bytes: the latest reading of the last 5 minutes */
             memoryUsed: number | null;
             /**
-             * @description The instance's memory limit, in bytes
+             * @description The instance's memory limit, in bytes: its unit's MemoryMax (at most the server's memory) as the latest reading found it, else 2 GB
              * @example 2147483648
              */
             memoryLimit: number;

@@ -506,6 +506,8 @@ describe('team overview', { timeout: 120_000 }, () => {
         id: shop,
         name: 'shop',
         memoryUsed: 7000,
+        // The limit its reading found (Nayaka fork), not the 2 GB default.
+        memoryLimit: 8000000,
         lastBackup: { at: expect.any(String), storage: 'Backups' },
       }),
     ]);

@@ -563,7 +563,8 @@ export class InstanceDto {
 
   @ApiProperty({
     example: 2147483648,
-    description: "The instance's memory limit, in bytes",
+    description:
+      "The instance's memory limit, in bytes: its unit's MemoryMax (at most the server's memory) as the latest reading found it, else 2 GB",
   })
   memoryLimit: number;
 

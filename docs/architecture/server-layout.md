@@ -188,7 +188,7 @@ An instance may run Odoo from a repository of its own, such as a fork of `odoo/o
 
 `zill-odoo@<id>.service` runs `venv/bin/python $ZILL_ODOO_SOURCE/odoo-bin -c odoo.conf` as `zill_<id>`, in the instance's home, with `ZILL_ODOO_SOURCE` read from `instance.env`. It starts after Postgres and restarts 5 seconds after a failure.
 
-- **Memory:** `MemoryMax=2G` (open decision 19). systemd does not read resource limits from environment files, so a different limit for one instance is a drop-in in `/etc/systemd/system/zill-odoo@<id>.service.d/`.
+- **Memory:** `MemoryMax=2G` (open decision 19). systemd does not read resource limits from environment files, so a different limit for one instance is a drop-in in `/etc/systemd/system/zill-odoo@<id>.service.d/`. The metrics read each unit's `MemoryMax`, drop-ins included, so the panel's RAM share is of the instance's own limit, at most the server's memory (Nayaka fork).
 - **Sandboxing:** `NoNewPrivileges`, `PrivateTmp`, and `ProtectSystem=strict` with only the instance's home writable.
 
 ## Isolation

@@ -13,7 +13,7 @@ export const METRICS_COMMAND = [
     "echo '--- units'",
     // sudo: the management user always has it, and it does not depend on D-Bus.
     "units=$(sudo -n systemctl list-units 'zill-odoo@*' --plain --no-legend --all | awk '{print $1}')",
-    'if [ -n "$units" ]; then sudo -n systemctl show $units --property=Id,MemoryCurrent,CPUUsageNSec --no-pager; fi',
+    'if [ -n "$units" ]; then sudo -n systemctl show $units --property=Id,MemoryCurrent,MemoryMax,CPUUsageNSec --no-pager; fi',
     "echo '--- cpus'",
     'nproc',
   ].join('; '),
@@ -27,7 +27,16 @@ export interface ServerReading {
   diskTotal: number;
   /** The CPUs the server has, which an instance's CPU % divides by. Null when unread. */
   cpuCount: number | null;
-  instances: { id: string; memory: number | null; cpuSeconds: number | null }[];
+  instances: {
+    id: string;
+    memory: number | null;
+    /**
+     * Nayaka fork: the memory the instance may use, its unit's MemoryMax
+     * (drop-ins included), at most the server's; the server's without one.
+     */
+    memoryLimit: number;
+    cpuSeconds: number | null;
+  }[];
 }
 
 const UNIT = /^zill-odoo@([a-z0-9]{8})\.service$/;
@@ -67,9 +76,12 @@ export function parseMetrics(output: string): ServerReading {
     const id = UNIT.exec(props.Id ?? '')?.[1];
     if (!id) continue;
     const cpu = number(props.CPUUsageNSec);
+    const memoryMax = number(props.MemoryMax);
     instances.push({
       id,
       memory: number(props.MemoryCurrent),
+      memoryLimit:
+        memoryMax === null ? memoryTotal : Math.min(memoryMax, memoryTotal),
       cpuSeconds: cpu === null ? null : cpu / 1e9,
     });
   }

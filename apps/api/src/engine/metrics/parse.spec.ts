@@ -11,11 +11,18 @@ Buffers:          100000 kB
 --- units
 Id=zill-odoo@k3x9m2pa.service
 MemoryCurrent=314572800
+MemoryMax=2147483648
 CPUUsageNSec=12500000000
 
 Id=zill-odoo@stopped1.service
 MemoryCurrent=[not set]
+MemoryMax=infinity
 CPUUsageNSec=[not set]
+
+Id=zill-odoo@bigone01.service
+MemoryCurrent=2194051072
+MemoryMax=17179869184
+CPUUsageNSec=1000000000
 
 Id=zill-odoo@bad-name.service
 MemoryCurrent=1
@@ -34,8 +41,26 @@ describe('parseMetrics', () => {
       diskTotal: 107374182400,
       cpuCount: 4,
       instances: [
-        { id: 'k3x9m2pa', memory: 314572800, cpuSeconds: 12.5 },
-        { id: 'stopped1', memory: null, cpuSeconds: null },
+        {
+          id: 'k3x9m2pa',
+          memory: 314572800,
+          memoryLimit: 2147483648,
+          cpuSeconds: 12.5,
+        },
+        // No MemoryMax: the server's memory.
+        {
+          id: 'stopped1',
+          memory: null,
+          memoryLimit: 8_000_000 * 1024,
+          cpuSeconds: null,
+        },
+        // A MemoryMax above the server's memory: the server's.
+        {
+          id: 'bigone01',
+          memory: 2194051072,
+          memoryLimit: 8_000_000 * 1024,
+          cpuSeconds: 1,
+        },
       ],
     });
   });

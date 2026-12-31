@@ -99,6 +99,9 @@ export class MetricsCollector implements OnApplicationBootstrap {
         instanceId: i.id,
         at,
         memoryUsed: i.memory === null ? null : String(i.memory),
+        memoryTotal: Number.isFinite(i.memoryLimit)
+          ? String(i.memoryLimit)
+          : null,
         cpuSeconds: i.cpuSeconds,
       })),
     ]);

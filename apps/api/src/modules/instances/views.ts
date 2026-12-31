@@ -74,7 +74,7 @@ export function toInstanceDto(
     hostname: instance.hostname,
     url: instanceUrl(instance.hostname, tls, usage?.mainCertificate),
     memoryUsed: usage?.memoryUsed ?? null,
-    memoryLimit: MEMORY_LIMIT,
+    memoryLimit: usage?.memoryLimit ?? MEMORY_LIMIT,
     cpuPercent: usage?.cpuPercent ?? null,
     lastBackup: usage?.lastBackup ?? null,
     firstRepository: usage?.firstRepository ?? null,

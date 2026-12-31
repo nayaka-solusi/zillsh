@@ -5,7 +5,10 @@
 import type { DataSource } from 'typeorm';
 import type { CertificateState, Instance } from './entities.js';
 
-/** Each instance's systemd MemoryMax, 2 GB (open decision 19). */
+/**
+ * Each instance's systemd MemoryMax by default, 2 GB (open decision 19): its
+ * limit until a reading holds the real one (Nayaka fork).
+ */
 export const MEMORY_LIMIT = 2147483648;
 
 export interface CpuReading {
@@ -36,6 +39,8 @@ export function cpuPercent(
 
 export interface Usage {
   memoryUsed: number | null;
+  /** Nayaka fork: the limit the latest reading found; null without one. */
+  memoryLimit: number | null;
   cpuPercent: number | null;
   /** The latest successful backup, and the name of the storage that holds it. */
   lastBackup: { at: Date; storage: string } | null;
@@ -54,6 +59,7 @@ export async function instanceUsage(
   const rows: {
     id: string;
     memory_used: string | null;
+    memory_limit: string | null;
     cpu_count: number | null;
     cpu: { at: string; cpu: number }[] | null;
     last_backup: { at: string; storage: string } | null;
@@ -63,9 +69,7 @@ export async function instanceUsage(
     main_certificate: CertificateState | null;
   }[] = await dataSource.query(
     `SELECT i.id,
-         (SELECT memory_used FROM metrics
-          WHERE server_id = i.server_id AND instance_id = i.id AND at > now() - interval '5 minutes'
-          ORDER BY at DESC LIMIT 1) AS memory_used,
+         m.memory_used, m.memory_total AS memory_limit,
          (SELECT cpu_count FROM metrics
           WHERE server_id = i.server_id AND instance_id IS NULL AND cpu_count IS NOT NULL
             AND at > now() - interval '5 minutes'
@@ -86,7 +90,12 @@ export async function instanceUsage(
      LEFT JOIN LATERAL (
        SELECT branch, deployed_at FROM repositories
        WHERE instance_id = i.id ORDER BY kind = 'enterprise', position LIMIT 1
-     ) r ON true`,
+     ) r ON true
+     LEFT JOIN LATERAL (
+       SELECT memory_used, memory_total FROM metrics
+       WHERE server_id = i.server_id AND instance_id = i.id AND at > now() - interval '5 minutes'
+       ORDER BY at DESC LIMIT 1
+     ) m ON true`,
     [instances.map((i) => i.id), instances.map((i) => i.serverId)],
   );
   return new Map(
@@ -94,6 +103,7 @@ export async function instanceUsage(
       r.id,
       {
         memoryUsed: r.memory_used === null ? null : Number(r.memory_used),
+        memoryLimit: r.memory_limit === null ? null : Number(r.memory_limit),
         cpuPercent: cpuPercent(
           (r.cpu ?? []).map((c) => ({ at: new Date(c.at), cpuSeconds: c.cpu })),
           r.cpu_count,

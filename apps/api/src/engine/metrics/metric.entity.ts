@@ -53,7 +53,8 @@ export class Metric {
   @Column({ name: 'cpu_count', type: 'smallint', nullable: true })
   cpuCount: number | null;
 
-  // Instance readings (memoryUsed above holds the instance's memory)
+  // Instance readings (memoryUsed above holds the instance's memory, and
+  // memoryTotal its limit: Nayaka fork, null in readings taken before)
   @Column({ name: 'cpu_seconds', type: 'double precision', nullable: true })
   cpuSeconds: number | null;
 }

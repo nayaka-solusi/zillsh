@@ -5,6 +5,9 @@
 - name: Check the instance was deployed
   ansible.builtin.import_tasks: deployed.yml
 
+- name: Note where Odoo serves websockets
+  ansible.builtin.import_tasks: prefork.yml
+
 # instance_stop disables the unit; every playbook that runs Odoo enables it.
 - name: Check whether the instance is stopped
   ansible.builtin.command:

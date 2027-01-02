@@ -5,6 +5,9 @@
 - name: Check the instance was deployed
   ansible.builtin.import_tasks: deployed.yml
 
+- name: Note where Odoo serves websockets
+  ansible.builtin.import_tasks: prefork.yml
+
 - name: Serve Odoo on every domain
   ansible.builtin.import_tasks: site.yml
 

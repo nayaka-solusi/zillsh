@@ -1,0 +1,20 @@
+# Notes where the instance's Odoo serves websockets, for the playbooks that write its
+# site without a deploy: instance_domains (domains_run.yml), instance_stop
+# (stop_run.yml) and instance_start (start_run.yml). The site sends websockets where
+# Odoo serves them, by the workers line of the odoo.conf Odoo runs with. Read as the
+# instance user, so a link in its place reaches nothing the instance cannot read anyway.
+
+- name: Read the instance's Odoo configuration
+  become: true
+  become_user: "{{ odoo_instance_user }}"
+  ansible.builtin.slurp:
+    src: "{{ odoo_instance_home }}/odoo.conf"
+  register: odoo_instance_last_conf
+  failed_when: false
+  no_log: true
+
+- name: Note where Odoo serves websockets
+  ansible.builtin.set_fact:
+    odoo_instance_prefork: >-
+      {{ (odoo_instance_last_conf.content | default('') | b64decode | regex_findall('(?m)^workers = (\S+)$')
+          | first | default('0') | int) > 0 }}

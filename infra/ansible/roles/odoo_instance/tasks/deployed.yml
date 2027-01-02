@@ -1,6 +1,8 @@
-# Checks the instance was deployed on this server with Odoo zill_odoo_version, and notes
-# its Odoo source from instance.env: the shared source, or the Odoo source repository
-# the last deploy found. instance_configure and instance_database start here.
+# Checks the instance was deployed on this server, with Odoo zill_odoo_version when the
+# engine passes it, and notes its Odoo source from instance.env: the shared source, or
+# the Odoo source repository the last deploy found. instance_configure,
+# instance_database, and the playbooks that write its site without a deploy (which
+# then read prefork.yml) start here.
 
 - name: Look for instance {{ zill_instance_id }}
   ansible.builtin.slurp:
@@ -16,7 +18,8 @@
 
 # The version from instance.env's ZILL_ODOO_VERSION, or for one written before the Odoo
 # source repository (Nayaka fork), from the shared source's path.
-- name: Check the instance runs Odoo {{ zill_odoo_version }}
+- name: Check the instance runs the Odoo version asked for
+  when: zill_odoo_version is defined
   ansible.builtin.assert:
     that: odoo_instance_env_version == zill_odoo_version
     fail_msg: Instance {{ zill_instance_id }} does not run Odoo {{ zill_odoo_version }}.

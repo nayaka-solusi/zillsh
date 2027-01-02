@@ -1,0 +1,25 @@
+# Zillsh's pages, which the instance's site serves with status 503: one copy of each
+# for every instance on the server, readable by Nginx. Written wherever the site is
+# (site.yml, domains.yml, configure.yml), so a site never points at a missing page.
+- name: Create the folders of Zillsh's pages
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ odoo_instance_pages_dir }}"
+    - "{{ odoo_instance_updating_mark | dirname }}"
+
+- name: Write Zillsh's pages
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ odoo_instance_pages_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - "{{ odoo_instance_stopped_page }}"
+    - "{{ odoo_instance_unavailable_page }}"
+    - "{{ odoo_instance_updating_page }}"

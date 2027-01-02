@@ -30,7 +30,7 @@ No user on the server may be named `zill`: that user's private group would be th
 | rclone | Package `rclone` 1.76.0, the official build from rclone's GitHub releases: `/usr/bin/rclone`. See [Backups](#backups) |
 | Instance unit template | `/etc/systemd/system/zill-odoo@.service`, see [The unit template](#the-unit-template) |
 | Mail catcher | Mailpit, `/opt/zill/mailpit/<version>/mailpit`, run by `zill-mailpit.service` as a dynamic user (open decision 11). SMTP on 127.0.0.1:1025, its API and web UI on 127.0.0.1:8025. Any SMTP user name is accepted and becomes the message's tag. Messages in `/var/lib/zill-mailpit/`, the newest 500 kept |
-| Zillsh's page for stopped instances | `/opt/zill/www/zillsh-stopped.html`, root's, mode 0644 in a 0755 folder: "This instance is stopped.", served with status 503 by a [stopped instance's site](#a-stopped-instance). Written by the first `instance_stop` on the server, and by a domains run of a stopped instance |
+| Zillsh's pages | In `/opt/zill/www/`, root's, mode 0644 in a 0755 folder, written by every run that writes an instance's site, each served with status 503: `zillsh-stopped.html`, "This instance is stopped.", by a [stopped instance's site](#a-stopped-instance); `zillsh-unavailable.html`, "Sedang dimulai ulang", and `zillsh-updating.html`, "Sistem sedang diperbarui", when [Odoo doesn't answer](#while-odoo-doesnt-answer). Both reload themselves every 15 seconds. `updating/<id>.html`, a link to `zillsh-updating.html`, is the instance's updating mark |
 | What removals kept | `/opt/zill/removed/`, root's, mode 0700: the filestores removals were asked to keep, see [Removing an instance](#removing-an-instance). Created by the first such removal. Kept databases are in Postgres, named `zill_<id>_removed_<yyyymmdd>` |
 
 The shared source belongs to root and is readable by the `zill` group. No instance can write to it. Odoo Enterprise is not shared: it is one of an instance's attached repositories, checked out in that instance's home.
@@ -131,6 +131,15 @@ While it is stopped, its site keeps the same server blocks, but in each, where O
 - **The page** is served through an internal location, `/zillsh-stopped.html`, that `error_page 503` points to; requested directly, that path answers 404.
 
 A domains run keeps the page, asking for, renewing and deleting certificates as for a running instance. A restore swaps in the backup and leaves the instance stopped. Deploys and settings changes would start it, so the engine doesn't run them on a stopped instance.
+
+### While Odoo doesn't answer
+
+Where a domain serves Odoo, Nginx's own 502, when nothing listens on the instance's port, becomes Zillsh's page with status 503, `Retry-After: 30` and `Cache-Control: no-store`, whatever the method or path. Errors Odoo sends itself pass through as they are. The page is served through an internal location, `/zillsh-unavailable.html`, that `error_page 502` points to; requested directly, that path answers 404.
+
+- **While the instance's updating mark exists,** `/opt/zill/www/updating/<id>.html`, the page is `zillsh-updating.html`, "Sistem sedang diperbarui". A deploy puts the mark up before it stops Odoo and takes it down once Odoo's login page answers again; a restore, of the instance's backup or of one of its databases, from before it stops Odoo until Odoo is started again. The mark comes down when the run fails too.
+- **Otherwise,** the page is `zillsh-unavailable.html`, "Sedang dimulai ulang": a settings change or an Odoo source update restarting Odoo, or Odoo stopped on its own.
+
+A site written before these pages, on an instance not yet deployed or configured since, still answers Nginx's 502.
 
 ## The database
 

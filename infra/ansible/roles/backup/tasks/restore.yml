@@ -266,6 +266,14 @@
 
     - name: Swap in the backup while the instance is stopped
       block:
+        # Nginx answers the instance's domains with Zillsh's updating page while Odoo is down.
+        - name: Put up Zillsh's updating page
+          ansible.builtin.include_role:
+            name: odoo_instance
+            tasks_from: updating_page
+          vars:
+            odoo_instance_updating: true
+
         - name: Stop the instance
           ansible.builtin.systemd_service:
             name: "{{ odoo_instance_unit }}"
@@ -331,6 +339,13 @@
           ansible.builtin.systemd_service:
             name: "{{ odoo_instance_unit }}"
             state: started
+
+        - name: Take down Zillsh's updating page
+          ansible.builtin.include_role:
+            name: odoo_instance
+            tasks_from: updating_page
+          vars:
+            odoo_instance_updating: false
 
     - name: Leave the stopped instance stopped
       when: backup_unit_enabled.stdout | trim == 'disabled'

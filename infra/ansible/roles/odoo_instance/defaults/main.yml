@@ -81,9 +81,15 @@ odoo_instance_start_state: restarted
 # domain with Zillsh's page, status 503. instance_domains reads the unit to know;
 # instance_deploy and instance_configure always run Odoo, so their site serves it.
 odoo_instance_stopped: false
-# Zillsh's page for a stopped instance, the same file for every instance.
-odoo_instance_stopped_page_dir: /opt/zill/www
+# Zillsh's pages, the same files for every instance on the server (pages.yml): the
+# stopped instance's; the one Odoo's domains get when Odoo doesn't answer; and the one
+# they get instead while a run updates or restores the instance, as long as its
+# updating mark, a link to that page, exists (updating_page.yml).
+odoo_instance_pages_dir: /opt/zill/www
 odoo_instance_stopped_page: zillsh-stopped.html
+odoo_instance_unavailable_page: zillsh-unavailable.html
+odoo_instance_updating_page: zillsh-updating.html
+odoo_instance_updating_mark: "{{ odoo_instance_pages_dir }}/updating/{{ zill_instance_id }}.html"
 
 # A line feed, for joining lines: in a folded scalar, Jinja's '\n' stays two characters.
 odoo_instance_newline: "\n"

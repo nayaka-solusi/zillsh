@@ -55,8 +55,9 @@ infra/ansible/
 │  ├─ odoo_source/       the shared Odoo source of a version, cloned by its first deploy
 │  ├─ odoo_instance/     one instance: deploy (tasks/main.yml, its repositories in tasks/repositories.yml), configure
 │  │                     (tasks/configure.yml), domains (tasks/domains.yml, shared with the deploy; tasks/domains_run.yml),
-│  │                     stop and start (tasks/stop_run.yml, tasks/start_run.yml, the site in tasks/site.yml, the page in
-│  │                     files/zillsh-stopped.html) and remove (tasks/remove.yml); the checks of the engine's lists and
+│  │                     stop and start (tasks/stop_run.yml, tasks/start_run.yml, the site in tasks/site.yml), Zillsh's
+│  │                     pages (files/zillsh-*.html, written by tasks/pages.yml; the updating mark in
+│  │                     tasks/updating_page.yml) and remove (tasks/remove.yml); the checks of the engine's lists and
 │  │                     texts, and each domain's result, in filter_plugins/odoo_instance.py
 │  └─ backup/            rclone (tasks/main.yml); back up and restore an instance (tasks/backup.yml, tasks/restore.yml),
 │                        to S3 or SFTP (the storage's checks in tasks/check_storage.yml, its credentials in

@@ -17,9 +17,5 @@
   ansible.builtin.set_fact:
     odoo_instance_stopped: "{{ odoo_instance_unit_enabled.stdout | trim == 'disabled' }}"
 
-- name: Write Zillsh's page for stopped instances
-  when: odoo_instance_stopped
-  ansible.builtin.import_tasks: stopped_page.yml
-
 - name: Apply the instance's domains
   ansible.builtin.import_tasks: domains.yml

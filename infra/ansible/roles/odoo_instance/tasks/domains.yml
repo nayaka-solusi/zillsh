@@ -10,6 +10,9 @@
 - name: Read the instance's databases
   ansible.builtin.import_tasks: databases.yml
 
+- name: Write Zillsh's pages
+  ansible.builtin.import_tasks: pages.yml
+
 - name: Read the domains' certificates
   ansible.builtin.import_tasks: read_certificates.yml
 

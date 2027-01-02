@@ -168,43 +168,70 @@
         follow: false
       register: odoo_instance_restored_files
 
-    # No worker may hold the old database, nor a registry of it, past the swap.
-    - name: Stop Odoo for the swap
-      ansible.builtin.systemd_service:
-        name: "{{ odoo_instance_unit }}"
-        state: stopped
-
-    - name: Keep or drop the database it replaces
-      ansible.builtin.include_tasks: drop_database.yml
+    # Odoo stays down until configure.yml restarts it: its domains show Zillsh's
+    # updating page meanwhile.
+    - name: Put up Zillsh's updating page
+      ansible.builtin.include_tasks: updating_page.yml
       vars:
-        odoo_instance_drop_database: "{{ zill_database_name }}"
+        odoo_instance_updating: true
 
-    - name: Give the restored database its name
-      become: true
-      become_user: postgres
-      ansible.builtin.command:
-        argv:
-          - psql
-          - -v
-          - ON_ERROR_STOP=1
-          - -c
-          - ALTER DATABASE "{{ odoo_instance_new_database }}" RENAME TO "{{ zill_database_name }}"
-      changed_when: true
+    - name: Swap in the restored database while Odoo is stopped
+      block:
+        # No worker may hold the old database, nor a registry of it, past the swap.
+        - name: Stop Odoo for the swap
+          ansible.builtin.systemd_service:
+            name: "{{ odoo_instance_unit }}"
+            state: stopped
 
-    - name: Give the restored files the database's name
-      when: odoo_instance_restored_files.stat.exists
-      ansible.builtin.command:
-        argv:
-          - mv
-          - -T
-          - --
-          - "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
-          - "{{ odoo_instance_home }}/data/filestore/{{ zill_database_name }}"
-      changed_when: true
+        - name: Keep or drop the database it replaces
+          ansible.builtin.include_tasks: drop_database.yml
+          vars:
+            odoo_instance_drop_database: "{{ zill_database_name }}"
 
-# odoo.conf, the site and a restart, with zill_databases as it is now.
+        - name: Give the restored database its name
+          become: true
+          become_user: postgres
+          ansible.builtin.command:
+            argv:
+              - psql
+              - -v
+              - ON_ERROR_STOP=1
+              - -c
+              - ALTER DATABASE "{{ odoo_instance_new_database }}" RENAME TO "{{ zill_database_name }}"
+          changed_when: true
+
+        - name: Give the restored files the database's name
+          when: odoo_instance_restored_files.stat.exists
+          ansible.builtin.command:
+            argv:
+              - mv
+              - -T
+              - --
+              - "{{ odoo_instance_home }}/data/filestore/{{ odoo_instance_new_database }}"
+              - "{{ odoo_instance_home }}/data/filestore/{{ zill_database_name }}"
+          changed_when: true
+      rescue:
+        - name: Take down Zillsh's updating page
+          ansible.builtin.include_tasks: updating_page.yml
+          vars:
+            odoo_instance_updating: false
+
+        - name: Report why the restored database could not be swapped in
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg | default('The restored database could not be swapped in.') }}"
+
+# odoo.conf, the site and a restart, with zill_databases as it is now. A restore's
+# updating page comes down once Odoo is back, or once this fails.
 - name: Configure the instance with its databases
-  ansible.builtin.import_tasks: configure.yml
+  block:
+    - name: Configure and restart the instance
+      ansible.builtin.import_tasks: configure.yml
+  always:
+    - name: Take down Zillsh's updating page
+      when: zill_database_action == 'restore'
+      ansible.builtin.include_tasks: updating_page.yml
+      vars:
+        odoo_instance_updating: false
 
 - name: Drop or keep the database
   when: zill_database_action == 'remove'

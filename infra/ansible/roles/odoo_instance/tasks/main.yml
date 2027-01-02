@@ -197,50 +197,64 @@
   ansible.builtin.set_fact:
     odoo_instance_database_action: "{{ {'create': 'created', 'keep': 'kept', 'copy': 'copied'}[zill_database] }}"
 
-- name: Stop the instance
-  ansible.builtin.systemd_service:
-    name: "{{ odoo_instance_unit }}"
-    state: stopped
-
-# No mode installs the repositories' modules: users install them from Odoo's Apps.
-- name: Set up the database
+# Odoo is down from here until it answers again: its domains show Zillsh's updating
+# page meanwhile, and the page comes down whatever happens.
+- name: Update the instance while its domains show Zillsh's updating page
   block:
-    - name: Create the instance's database, empty
-      when: zill_database in ['create', 'copy']
-      ansible.builtin.include_tasks: new_database.yml
+    - name: Put up Zillsh's updating page
+      ansible.builtin.include_tasks: updating_page.yml
       vars:
-        odoo_instance_new_database: "{{ odoo_instance_database }}"
+        odoo_instance_updating: true
 
-    - name: Copy the database and files of instance {{ zill_copy_from | default('') }}
-      when: zill_database == 'copy'
-      ansible.builtin.include_tasks: copy.yml
+    - name: Stop the instance
+      ansible.builtin.systemd_service:
+        name: "{{ odoo_instance_unit }}"
+        state: stopped
+
+    # No mode installs the repositories' modules: users install them from Odoo's Apps.
+    - name: Set up the database
+      block:
+        - name: Create the instance's database, empty
+          when: zill_database in ['create', 'copy']
+          ansible.builtin.include_tasks: new_database.yml
+          vars:
+            odoo_instance_new_database: "{{ odoo_instance_database }}"
+
+        - name: Copy the database and files of instance {{ zill_copy_from | default('') }}
+          when: zill_database == 'copy'
+          ansible.builtin.include_tasks: copy.yml
+          vars:
+            odoo_instance_new_database: "{{ odoo_instance_database }}"
+
+        - name: Fill the new database as Odoo's database manager does
+          when: zill_database == 'create'
+          ansible.builtin.include_tasks: init_database.yml
+          vars:
+            odoo_instance_new_database: "{{ odoo_instance_database }}"
+
+        # The main database's; the others' follow once Odoo serves it (upgrade_others.yml).
+        - name: Upgrade the modules asked for
+          ansible.builtin.include_tasks: upgrade.yml
+
+    - name: Start Odoo
+      block:
+        - name: Start the instance and wait for its login page
+          ansible.builtin.import_tasks: start.yml
+      rescue:
+        - name: Read Odoo's last log lines
+          ansible.builtin.command:
+            argv: [journalctl, "--unit={{ odoo_instance_unit }}", --lines=40, --no-pager, --output=cat]
+          register: odoo_instance_journal
+          changed_when: false
+
+        - name: Report that Odoo did not start
+          ansible.builtin.fail:
+            msg: "{{ ['Odoo did not answer on port ' ~ zill_http_port ~ '. Its last log lines:'] + odoo_instance_journal.stdout_lines }}"
+  always:
+    - name: Take down Zillsh's updating page
+      ansible.builtin.include_tasks: updating_page.yml
       vars:
-        odoo_instance_new_database: "{{ odoo_instance_database }}"
-
-    - name: Fill the new database as Odoo's database manager does
-      when: zill_database == 'create'
-      ansible.builtin.include_tasks: init_database.yml
-      vars:
-        odoo_instance_new_database: "{{ odoo_instance_database }}"
-
-    # The main database's; the others' follow once Odoo serves it (upgrade_others.yml).
-    - name: Upgrade the modules asked for
-      ansible.builtin.include_tasks: upgrade.yml
-
-- name: Start Odoo
-  block:
-    - name: Start the instance and wait for its login page
-      ansible.builtin.import_tasks: start.yml
-  rescue:
-    - name: Read Odoo's last log lines
-      ansible.builtin.command:
-        argv: [journalctl, "--unit={{ odoo_instance_unit }}", --lines=40, --no-pager, --output=cat]
-      register: odoo_instance_journal
-      changed_when: false
-
-    - name: Report that Odoo did not start
-      ansible.builtin.fail:
-        msg: "{{ ['Odoo did not answer on port ' ~ zill_http_port ~ '. Its last log lines:'] + odoo_instance_journal.stdout_lines }}"
+        odoo_instance_updating: false
 
 # Each domain's certificate, the Nginx site, and the certificates of removed domains,
 # as instance_domains does. A certificate that fails never fails the deploy.

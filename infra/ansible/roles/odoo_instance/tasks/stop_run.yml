@@ -15,8 +15,5 @@
   ansible.builtin.set_fact:
     odoo_instance_stopped: true
 
-- name: Write Zillsh's page for stopped instances
-  ansible.builtin.import_tasks: stopped_page.yml
-
 - name: Serve the page on every domain
   ansible.builtin.import_tasks: site.yml

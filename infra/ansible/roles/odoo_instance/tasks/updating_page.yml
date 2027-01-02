@@ -1,0 +1,30 @@
+# Puts up or takes down the instance's updating mark: while it exists, the site answers
+# with Zillsh's updating page, status 503, whenever Odoo doesn't answer, in place of
+# the unavailable page. A run that stops Odoo to update or restore the instance puts it
+# up first (odoo_instance_updating true) and takes it down once Odoo is back, or once
+# the run fails, whatever happened (false). The mark is a link, so it needs no page of
+# its own; a link to a page not yet written falls through to the unavailable page.
+- name: Create the folder of the updating marks
+  when: odoo_instance_updating | bool
+  ansible.builtin.file:
+    path: "{{ odoo_instance_updating_mark | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Put up Zillsh's updating page
+  when: odoo_instance_updating | bool
+  ansible.builtin.file:
+    path: "{{ odoo_instance_updating_mark }}"
+    src: "{{ odoo_instance_pages_dir }}/{{ odoo_instance_updating_page }}"
+    state: link
+    force: true
+    owner: root
+    group: root
+
+- name: Take down Zillsh's updating page
+  when: not odoo_instance_updating | bool
+  ansible.builtin.file:
+    path: "{{ odoo_instance_updating_mark }}"
+    state: absent

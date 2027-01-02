@@ -52,6 +52,9 @@
   register: odoo_instance_last_site
   failed_when: false
 
+- name: Write Zillsh's pages
+  ansible.builtin.import_tasks: pages.yml
+
 # HTTPS for each domain that has a certificate: a domains run or the next deploy gets
 # the missing ones.
 - name: Read the domains' certificates

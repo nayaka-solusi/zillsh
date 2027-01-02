@@ -394,6 +394,7 @@ The list holds `zill_hostname`, the main domain, with `redirect: false`. Its ord
 - **On port 443,** only with a certificate: Odoo, or a 301 to the main domain.
 - **The main domain as a redirect target** is `https://<main domain>` when it has a certificate, `http://<main domain>` otherwise.
 - **While the instance is stopped,** Zillsh's page with status 503 takes the place of Odoo and of the 301 to the main domain, on both ports. See [`instance_stop`](#instance_stop).
+- **While Odoo doesn't answer,** where a domain serves Odoo, Zillsh's page with status 503 takes the place of Nginx's 502: the updating page while a deploy or a restore has Odoo down, the unavailable page otherwise. See [server-layout.md](server-layout.md#while-odoo-doesnt-answer).
 
 **Certificates,** with `zill_tls` `letsencrypt`: one per domain, certbot's, named after it.
 
